@@ -298,7 +298,8 @@ namespace PetFlow.Api.Controllers
             var user = await _userManager.FindByEmailAsync(request.Email);
             if (user == null)
             {
-                return BadRequest("O e-mail informado não foi encontrado em nosso sistema.");
+                // Anti-enumeração (OWASP): nunca revelar se o e-mail existe ou não
+                return Ok(new { Message = "Se o e-mail estiver cadastrado, enviaremos as instruções de recuperação." });
             }
 
             if (user.TenantId.HasValue && user.TenantId.Value != Guid.Empty)

@@ -924,6 +924,88 @@ namespace PetFlow.Infrastructure.Migrations
                     b.ToTable("NotificationPreferences");
                 });
 
+            modelBuilder.Entity("PetFlow.Domain.Entities.Owner", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("Complement")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<decimal?>("DistanceKm")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Document")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Neighborhood")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("Number")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("State")
+                        .HasMaxLength(2)
+                        .HasColumnType("varchar(2)");
+
+                    b.Property<string>("Street")
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ZipCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "FullName")
+                        .HasDatabaseName("IX_Owners_TenantId_FullName");
+
+                    b.HasIndex("TenantId", "Phone")
+                        .HasDatabaseName("IX_Owners_TenantId_Phone");
+
+                    b.ToTable("Owners");
+                });
+
             modelBuilder.Entity("PetFlow.Domain.Entities.PartnerClinic", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1294,6 +1376,345 @@ namespace PetFlow.Infrastructure.Migrations
                     b.ToTable("Payments");
                 });
 
+            modelBuilder.Entity("PetFlow.Domain.Entities.Pet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("AllergiesOrAlerts")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<DateTime?>("BirthDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid?>("BreedId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("CoatType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CustomBreedName")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("PhotoUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<int>("Size")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Species")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Temperament")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal?>("WeightKg")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BreedId");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("TenantId", "Name")
+                        .HasDatabaseName("IX_Pets_TenantId_Name");
+
+                    b.HasIndex("TenantId", "OwnerId")
+                        .HasDatabaseName("IX_Pets_TenantId_OwnerId");
+
+                    b.ToTable("Pets");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetAppointment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("CheckInNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("CreditDeducted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime>("End")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("PetId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid?>("PetPlanSubscriptionId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ProfessionalId")
+                        .HasMaxLength(450)
+                        .HasColumnType("varchar(450)");
+
+                    b.Property<DateTime>("Start")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("TaxiDogFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("UsesTaxiDog")
+                        .HasColumnType("tinyint(1)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("PetId");
+
+                    b.HasIndex("PetPlanSubscriptionId");
+
+                    b.HasIndex("TenantId", "Start")
+                        .HasDatabaseName("IX_PetAppointments_TenantId_Start");
+
+                    b.ToTable("PetAppointments");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetAppointmentItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("PetAppointmentId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("ServiceCatalogId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ServiceName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PetAppointmentId");
+
+                    b.HasIndex("ServiceCatalogId");
+
+                    b.ToTable("PetAppointmentItems");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetBreed", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("DefaultCoatType")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DefaultSize")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("Species")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Species", "Name")
+                        .HasDatabaseName("IX_PetBreeds_Species_Name");
+
+                    b.ToTable("PetBreeds");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetObservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<string>("AuthorUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("varchar(450)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("varchar(4000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid?>("PetAppointmentId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("PetId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PetAppointmentId");
+
+                    b.HasIndex("PetId");
+
+                    b.HasIndex("TenantId", "PetId", "CreatedAt")
+                        .HasDatabaseName("IX_PetObservations_Tenant_Pet_Date");
+
+                    b.ToTable("PetObservations");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<int?>("ApplicableSize")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<int>("IncludedCredits")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("ValidityDays")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PetPlans");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetPlanSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("ExpirationDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("PetId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("PetPlanId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("StartDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("TotalCredits")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsedCredits")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("PetId");
+
+                    b.HasIndex("PetPlanId");
+
+                    b.ToTable("PetPlanSubscriptions");
+                });
+
             modelBuilder.Entity("PetFlow.Domain.Entities.Plan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1375,6 +1796,45 @@ namespace PetFlow.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Products");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.ServiceCatalog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<int?>("ApplicableSize")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("BasePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("DefaultDurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ServiceCatalogs");
                 });
 
             modelBuilder.Entity("PetFlow.Domain.Entities.ServiceType", b =>
@@ -1798,6 +2258,47 @@ namespace PetFlow.Infrastructure.Migrations
                     b.ToTable("UserIntegrations");
                 });
 
+            modelBuilder.Entity("PetFlow.Domain.Entities.VaccinationRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("AppliedDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("NextDueDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<Guid>("PetId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("VaccineName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("VeterinarianName")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PetId");
+
+                    b.ToTable("VaccinationRecords");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
@@ -2006,6 +2507,114 @@ namespace PetFlow.Infrastructure.Migrations
                     b.Navigation("Product");
                 });
 
+            modelBuilder.Entity("PetFlow.Domain.Entities.Pet", b =>
+                {
+                    b.HasOne("PetFlow.Domain.Entities.PetBreed", "Breed")
+                        .WithMany()
+                        .HasForeignKey("BreedId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PetFlow.Domain.Entities.Owner", "Owner")
+                        .WithMany("Pets")
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Breed");
+
+                    b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetAppointment", b =>
+                {
+                    b.HasOne("PetFlow.Domain.Entities.Owner", "Owner")
+                        .WithMany("Appointments")
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PetFlow.Domain.Entities.Pet", "Pet")
+                        .WithMany("Appointments")
+                        .HasForeignKey("PetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PetFlow.Domain.Entities.PetPlanSubscription", "PetPlanSubscription")
+                        .WithMany()
+                        .HasForeignKey("PetPlanSubscriptionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Owner");
+
+                    b.Navigation("Pet");
+
+                    b.Navigation("PetPlanSubscription");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetAppointmentItem", b =>
+                {
+                    b.HasOne("PetFlow.Domain.Entities.PetAppointment", "PetAppointment")
+                        .WithMany("Items")
+                        .HasForeignKey("PetAppointmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PetFlow.Domain.Entities.ServiceCatalog", "ServiceCatalog")
+                        .WithMany()
+                        .HasForeignKey("ServiceCatalogId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PetAppointment");
+
+                    b.Navigation("ServiceCatalog");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetObservation", b =>
+                {
+                    b.HasOne("PetFlow.Domain.Entities.PetAppointment", "PetAppointment")
+                        .WithMany("Observations")
+                        .HasForeignKey("PetAppointmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PetFlow.Domain.Entities.Pet", "Pet")
+                        .WithMany("Observations")
+                        .HasForeignKey("PetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Pet");
+
+                    b.Navigation("PetAppointment");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetPlanSubscription", b =>
+                {
+                    b.HasOne("PetFlow.Domain.Entities.Owner", "Owner")
+                        .WithMany("PlanSubscriptions")
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PetFlow.Domain.Entities.Pet", "Pet")
+                        .WithMany("PlanSubscriptions")
+                        .HasForeignKey("PetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PetFlow.Domain.Entities.PetPlan", "PetPlan")
+                        .WithMany()
+                        .HasForeignKey("PetPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Owner");
+
+                    b.Navigation("Pet");
+
+                    b.Navigation("PetPlan");
+                });
+
             modelBuilder.Entity("PetFlow.Domain.Entities.SystemNotificationAcknowledgment", b =>
                 {
                     b.HasOne("PetFlow.Domain.Entities.SystemNotification", "Notification")
@@ -2036,9 +2645,47 @@ namespace PetFlow.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("PetFlow.Domain.Entities.VaccinationRecord", b =>
+                {
+                    b.HasOne("PetFlow.Domain.Entities.Pet", "Pet")
+                        .WithMany("Vaccinations")
+                        .HasForeignKey("PetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Pet");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.Owner", b =>
+                {
+                    b.Navigation("Appointments");
+
+                    b.Navigation("Pets");
+
+                    b.Navigation("PlanSubscriptions");
+                });
+
             modelBuilder.Entity("PetFlow.Domain.Entities.Patient", b =>
                 {
                     b.Navigation("PatientPlans");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.Pet", b =>
+                {
+                    b.Navigation("Appointments");
+
+                    b.Navigation("Observations");
+
+                    b.Navigation("PlanSubscriptions");
+
+                    b.Navigation("Vaccinations");
+                });
+
+            modelBuilder.Entity("PetFlow.Domain.Entities.PetAppointment", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("Observations");
                 });
 
             modelBuilder.Entity("PetFlow.Domain.Entities.StudioEvent", b =>

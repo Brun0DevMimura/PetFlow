@@ -18,6 +18,9 @@ namespace PetFlow.Infrastructure.Data
                 }
             }
 
+            // 0.5. Seed Raças de Pets PT-BR (Tabela global)
+            await PetBreedSeeder.SeedAsync(context);
+
             // 1. Seed Default Tenant
             var defaultTenant = context.Tenants.FirstOrDefault(t => t.Name == "PetFlow Principal");
             if (defaultTenant == null)

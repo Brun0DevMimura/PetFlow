@@ -34,6 +34,18 @@ namespace PetFlow.Application.Interfaces
         DbSet<SystemNotification> SystemNotifications { get; set; }
         DbSet<SystemNotificationAcknowledgment> SystemNotificationAcknowledgments { get; set; }
         DbSet<SystemExceptionLog> SystemExceptionLogs { get; set; }
+
+        // Domínio PetShop (Fase 1)
+        DbSet<Owner> Owners { get; set; }
+        DbSet<Pet> Pets { get; set; }
+        DbSet<PetBreed> PetBreeds { get; set; }
+        DbSet<ServiceCatalog> ServiceCatalogs { get; set; }
+        DbSet<PetAppointment> PetAppointments { get; set; }
+        DbSet<PetAppointmentItem> PetAppointmentItems { get; set; }
+        DbSet<PetPlan> PetPlans { get; set; }
+        DbSet<PetPlanSubscription> PetPlanSubscriptions { get; set; }
+        DbSet<PetObservation> PetObservations { get; set; }
+        DbSet<VaccinationRecord> VaccinationRecords { get; set; }
         
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
         Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry Entry(object entity);

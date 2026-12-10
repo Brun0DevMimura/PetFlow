@@ -52,6 +52,18 @@ namespace PetFlow.Infrastructure.Data
         public DbSet<SystemNotificationAcknowledgment> SystemNotificationAcknowledgments { get; set; } = null!;
         public DbSet<SystemExceptionLog> SystemExceptionLogs { get; set; } = null!;
 
+        // Domínio PetShop (Fase 1)
+        public DbSet<Owner> Owners { get; set; } = null!;
+        public DbSet<Pet> Pets { get; set; } = null!;
+        public DbSet<PetBreed> PetBreeds { get; set; } = null!;
+        public DbSet<ServiceCatalog> ServiceCatalogs { get; set; } = null!;
+        public DbSet<PetAppointment> PetAppointments { get; set; } = null!;
+        public DbSet<PetAppointmentItem> PetAppointmentItems { get; set; } = null!;
+        public DbSet<PetPlan> PetPlans { get; set; } = null!;
+        public DbSet<PetPlanSubscription> PetPlanSubscriptions { get; set; } = null!;
+        public DbSet<PetObservation> PetObservations { get; set; } = null!;
+        public DbSet<VaccinationRecord> VaccinationRecords { get; set; } = null!;
+
         public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             var tenantId = _currentUserService.TenantId;
@@ -69,6 +81,11 @@ namespace PetFlow.Infrastructure.Data
                     var currentVal = (Guid)tenantIdProp.GetValue(entry.Entity)!;
                     if (currentVal == Guid.Empty)
                     {
+                        if (tenantId == Guid.Empty && entityType != typeof(AuditLog) && entityType != typeof(SystemExceptionLog))
+                        {
+                            // SEC-06: Impede gravação de registro órfão sem tenant ativo (ex: SuperAdmin sem impersonation)
+                            throw new UnauthorizedAccessException("Operação de escrita requer um tenant ativo.");
+                        }
                         tenantIdProp.SetValue(entry.Entity, tenantId);
                     }
                     else if (!isSuperAdmin && tenantId != Guid.Empty && currentVal != tenantId && entityType != typeof(AuditLog) && entityType != typeof(SystemExceptionLog))
@@ -139,6 +156,72 @@ namespace PetFlow.Infrastructure.Data
             modelBuilder.Entity<SystemNotification>().HasQueryFilter(sn => sn.TargetTenantId == null || sn.TargetTenantId == _currentUserService.TenantId);
             modelBuilder.Entity<SystemNotificationAcknowledgment>().HasQueryFilter(sna => sna.TenantId == _currentUserService.TenantId);
             modelBuilder.Entity<SystemExceptionLog>().HasQueryFilter(sel => sel.TenantId == null || sel.TenantId == _currentUserService.TenantId);
+
+            // Domínio PetShop — Query Filters Multi-Tenant & Soft Delete
+            modelBuilder.Entity<Owner>().HasQueryFilter(o => o.TenantId == _currentUserService.TenantId && !o.IsDeleted);
+            modelBuilder.Entity<Pet>().HasQueryFilter(p => p.TenantId == _currentUserService.TenantId && !p.IsDeleted);
+            modelBuilder.Entity<ServiceCatalog>().HasQueryFilter(s => s.TenantId == _currentUserService.TenantId);
+            modelBuilder.Entity<PetAppointment>().HasQueryFilter(a => a.TenantId == _currentUserService.TenantId);
+            modelBuilder.Entity<PetAppointmentItem>().HasQueryFilter(i => i.TenantId == _currentUserService.TenantId);
+            modelBuilder.Entity<PetPlan>().HasQueryFilter(p => p.TenantId == _currentUserService.TenantId);
+            modelBuilder.Entity<PetPlanSubscription>().HasQueryFilter(ps => ps.TenantId == _currentUserService.TenantId);
+            modelBuilder.Entity<PetObservation>().HasQueryFilter(o => o.TenantId == _currentUserService.TenantId);
+            modelBuilder.Entity<VaccinationRecord>().HasQueryFilter(v => v.TenantId == _currentUserService.TenantId);
+
+            // Domínio PetShop — Índices e Relacionamentos
+            modelBuilder.Entity<Owner>(entity =>
+            {
+                entity.HasIndex(e => new { e.TenantId, e.FullName }).HasDatabaseName("IX_Owners_TenantId_FullName");
+                entity.HasIndex(e => new { e.TenantId, e.Phone }).HasDatabaseName("IX_Owners_TenantId_Phone");
+            });
+
+            modelBuilder.Entity<Pet>(entity =>
+            {
+                entity.HasIndex(e => new { e.TenantId, e.OwnerId }).HasDatabaseName("IX_Pets_TenantId_OwnerId");
+                entity.HasIndex(e => new { e.TenantId, e.Name }).HasDatabaseName("IX_Pets_TenantId_Name");
+                entity.HasOne(p => p.Owner).WithMany(o => o.Pets).HasForeignKey(p => p.OwnerId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(p => p.Breed).WithMany().HasForeignKey(p => p.BreedId).OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<PetBreed>(entity =>
+            {
+                entity.HasIndex(e => new { e.Species, e.Name }).HasDatabaseName("IX_PetBreeds_Species_Name");
+            });
+
+            modelBuilder.Entity<PetAppointment>(entity =>
+            {
+                entity.HasIndex(e => new { e.TenantId, e.Start }).HasDatabaseName("IX_PetAppointments_TenantId_Start");
+                entity.Property(e => e.Start).HasConversion(v => DateTime.SpecifyKind(v, DateTimeKind.Unspecified), v => DateTime.SpecifyKind(v, DateTimeKind.Unspecified));
+                entity.Property(e => e.End).HasConversion(v => DateTime.SpecifyKind(v, DateTimeKind.Unspecified), v => DateTime.SpecifyKind(v, DateTimeKind.Unspecified));
+                entity.HasOne(a => a.Owner).WithMany(o => o.Appointments).HasForeignKey(a => a.OwnerId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(a => a.Pet).WithMany(p => p.Appointments).HasForeignKey(a => a.PetId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(a => a.PetPlanSubscription).WithMany().HasForeignKey(a => a.PetPlanSubscriptionId).OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<PetAppointmentItem>(entity =>
+            {
+                entity.HasOne(i => i.PetAppointment).WithMany(a => a.Items).HasForeignKey(i => i.PetAppointmentId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(i => i.ServiceCatalog).WithMany().HasForeignKey(i => i.ServiceCatalogId).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<PetPlanSubscription>(entity =>
+            {
+                entity.HasOne(s => s.Owner).WithMany(o => o.PlanSubscriptions).HasForeignKey(s => s.OwnerId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(s => s.Pet).WithMany(p => p.PlanSubscriptions).HasForeignKey(s => s.PetId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(s => s.PetPlan).WithMany().HasForeignKey(s => s.PetPlanId).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<PetObservation>(entity =>
+            {
+                entity.HasIndex(e => new { e.TenantId, e.PetId, e.CreatedAt }).HasDatabaseName("IX_PetObservations_Tenant_Pet_Date");
+                entity.HasOne(o => o.Pet).WithMany(p => p.Observations).HasForeignKey(o => o.PetId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(o => o.PetAppointment).WithMany(a => a.Observations).HasForeignKey(o => o.PetAppointmentId).OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<VaccinationRecord>(entity =>
+            {
+                entity.HasOne(v => v.Pet).WithMany(p => p.Vaccinations).HasForeignKey(v => v.PetId).OnDelete(DeleteBehavior.Cascade);
+            });
 
             // Índices de Performance de Auditoria (ADM-05)
             modelBuilder.Entity<AuditLog>(entity =>
