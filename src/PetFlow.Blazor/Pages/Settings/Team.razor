@@ -1,0 +1,606 @@
+@page "/settings/team"
+@using PetFlow.Shared.DTOs.Auth
+@using PetFlow.Shared.Constants
+@using PetFlow.Blazor.Components.UI
+@inject IAuthService AuthService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthStateProvider
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin,SuperAdmin")]
+
+<PageTitle>Gerenciar Equipe</PageTitle>
+
+<div class="max-w-7xl mx-auto p-4 sm:p-6 space-y-6 pb-24 md:pb-8">
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-800">Equipe & Permissões</h1>
+            <p class="text-sm text-gray-500">Gerencie os membros do seu estúdio, reenvie convites, links de senha e controle quais telas cada perfil pode acessar.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            @if (quota != null)
+            {
+                <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold @(quota.CanInvite ? "bg-slate-50 text-slate-700 border-slate-200" : "bg-amber-50 text-amber-800 border-amber-200")">
+                    <span class="w-2 h-2 rounded-full @(quota.CanInvite ? "bg-emerald-500" : "bg-amber-500")"></span>
+                    <span>Cota: <strong>@quota.CurrentUsersCount / @quota.MaxUsers</strong></span>
+                </div>
+            }
+            <Button Variant="primary" OnClick="OpenInviteModal">
+                <svg class="w-5 h-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+                </svg>
+                Convidar Membro
+            </Button>
+        </div>
+    </div>
+
+    @if (quota != null && !quota.CanInvite)
+    {
+        <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <svg class="w-5 h-5 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+                <div class="text-sm">
+                    <strong>Limite de membros atingido (@quota.CurrentUsersCount de @quota.MaxUsers usuários).</strong> Faça um upgrade do seu plano para liberar novas vagas.
+                </div>
+            </div>
+            <a href="settings" class="shrink-0 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition-colors">
+                Ver Planos
+            </a>
+        </div>
+    }
+
+    <!-- Lista de Membros -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+        @if (isLoading)
+        {
+            <div class="flex justify-center p-12">
+                <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+            </div>
+        }
+        else if (teamMembers.Count == 0)
+        {
+            <div class="p-12 text-center text-gray-500">
+                <p>Nenhum membro encontrado além de você.</p>
+            </div>
+        }
+        else
+        {
+            <!-- Mobile Cards (UI-03) -->
+            <div class="md:hidden divide-y divide-slate-100">
+                @foreach (var member in teamMembers)
+                {
+                    var isAdminMember = IsAdmin(member);
+                    <div class="p-4 space-y-3">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold shrink-0">
+                                    @GetInitials(member.FullName)
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="text-sm font-bold text-slate-900 truncate">@member.FullName</div>
+                                    <div class="text-xs text-slate-500 truncate">@member.Email</div>
+                                </div>
+                            </div>
+                            <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full shrink-0 @(member.EmailConfirmed ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800")">
+                                @(member.EmailConfirmed ? "Confirmado" : "Pendente")
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                            @foreach (var role in member.Roles)
+                            {
+                                <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full @GetRoleBadgeClass(role)">@TranslateRole(role)</span>
+                            }
+                            @if (!isAdminMember)
+                            {
+                                <span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-slate-100 text-slate-600">
+                                    @member.AllowedModules.Count telas liberadas
+                                </span>
+                            }
+                        </div>
+                        <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                            <button type="button" @onclick="() => ResendEmail(member)" disabled="@(busyMemberId == member.Id)"
+                                    class="flex-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors">
+                                Reenviar E-mail
+                            </button>
+                            <button type="button" @onclick="() => SendResetPassword(member)" disabled="@(busyMemberId == member.Id)"
+                                    class="flex-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 transition-colors">
+                                Link de Senha
+                            </button>
+                            @if (!isAdminMember && member.Id != currentUserId)
+                            {
+                                <button type="button" @onclick="() => OpenPermissionsModal(member)"
+                                        class="flex-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition-colors">
+                                    Permissões
+                                </button>
+                            }
+                            @if (member.Id != currentUserId)
+                            {
+                                <button type="button" @onclick="() => ConfirmDelete(member)"
+                                        class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-red-50 hover:bg-red-100 text-red-600 transition-colors">
+                                    Remover
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <!-- Desktop Table -->
+            <div class="hidden md:block overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Membro</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Função & Telas</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">E-mail</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @foreach (var member in teamMembers)
+                        {
+                            var isAdminMember = IsAdmin(member);
+                            <tr class="hover:bg-gray-50">
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <div class="flex items-center">
+                                        <div class="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold text-sm">
+                                            @GetInitials(member.FullName)
+                                        </div>
+                                        <div class="ml-3">
+                                            <div class="text-sm font-semibold text-gray-900">@member.FullName</div>
+                                            <div class="text-xs text-gray-500">@member.Email</div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="px-6 py-4">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        @foreach (var role in member.Roles)
+                                        {
+                                            <span class="px-2.5 py-0.5 inline-flex text-xs font-semibold rounded-full @GetRoleBadgeClass(role)">
+                                                @TranslateRole(role)
+                                            </span>
+                                        }
+                                        @if (!isAdminMember)
+                                        {
+                                            <span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-slate-100 text-slate-600"
+                                                  title="@string.Join(", ", member.AllowedModules)">
+                                                @member.AllowedModules.Count/@StudioModules.All.Count telas
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-purple-50 text-purple-700">
+                                                Acesso Total
+                                            </span>
+                                        }
+                                    </div>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <span class="px-2.5 py-0.5 inline-flex text-xs font-semibold rounded-full @(member.EmailConfirmed ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800")">
+                                        @(member.EmailConfirmed ? "Confirmado" : "Pendente")
+                                    </span>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                    <div class="inline-flex items-center gap-1.5">
+                                        <button type="button"
+                                                class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors disabled:opacity-50"
+                                                title="Reenviar e-mail de convite/acesso (TEAM-01)"
+                                                disabled="@(busyMemberId == member.Id)"
+                                                @onclick="() => ResendEmail(member)">
+                                            Reenviar E-mail
+                                        </button>
+                                        <button type="button"
+                                                class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 transition-colors disabled:opacity-50"
+                                                title="Enviar link de alteração de senha (TEAM-02)"
+                                                disabled="@(busyMemberId == member.Id)"
+                                                @onclick="() => SendResetPassword(member)">
+                                            Link Senha
+                                        </button>
+                                        @if (!isAdminMember && member.Id != currentUserId)
+                                        {
+                                            <button type="button"
+                                                    class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition-colors"
+                                                    title="Configurar telas e permissões (TEAM-03)"
+                                                    @onclick="() => OpenPermissionsModal(member)">
+                                                Permissões
+                                            </button>
+                                        }
+                                        <button type="button"
+                                                class="p-1.5 rounded-lg @(member.Id == currentUserId ? "text-gray-300 cursor-not-allowed" : "text-red-400 hover:text-red-600 hover:bg-red-50") transition-colors"
+                                                title="Remover"
+                                                disabled="@(member.Id == currentUserId)"
+                                                @onclick="() => ConfirmDelete(member)">
+                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                            </svg>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- Invite Modal -->
+<Modal IsOpen="showInviteModal" OnClose="CloseInviteModal" Title="Convidar Novo Membro">
+    <ChildContent>
+        <div class="space-y-4">
+            <Alert Type="info">
+                O usuário receberá um email com um link para definir a senha e acessar o sistema.
+            </Alert>
+
+            <Input Label="Nome Completo" @bind-Value="inviteModel.FullName" Placeholder="Ex: Maria Souza" Required="true" />
+            <Input Label="Email" InputType="email" @bind-Value="inviteModel.Email" Placeholder="email@exemplo.com" Required="true" />
+
+            <Select TValue="string" Label="Função" @bind-Value="inviteModel.Role" Required="true">
+                <option value="">Selecione uma função...</option>
+                <option value="Professional">Profissional (Fisioterapeuta)</option>
+                <option value="Secretary">Secretária</option>
+            </Select>
+        </div>
+    </ChildContent>
+    <Footer>
+        <div class="flex justify-end gap-3">
+            <Button Variant="ghost" OnClick="CloseInviteModal">Cancelar</Button>
+            <Button Variant="primary" OnClick="SendInvite" Disabled="isSending">
+                @(isSending ? "Enviando..." : "Enviar Convite")
+            </Button>
+        </div>
+    </Footer>
+</Modal>
+
+<!-- TEAM-03: Permissions Modal -->
+<Modal IsOpen="showPermissionsModal" OnClose="ClosePermissionsModal" Title="@($"Permissões: {editingMember?.FullName}")" Size="large">
+    <ChildContent>
+        @if (editingMember != null)
+        {
+            <div class="space-y-5">
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Perfil / Cargo</label>
+                    <select @bind="permissionsRole" @bind:after="ApplyRolePresetIfRequested"
+                            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="Professional">Profissional (Fisioterapeuta / Instrutor)</option>
+                        <option value="Secretary">Secretária / Recepção</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">WhatsApp / Telefone (opcional)</label>
+                    <input type="text" @bind="permissionsPhoneNumber" placeholder="(11) 99999-9999"
+                           class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none" />
+                    <p class="text-[11px] text-slate-400 mt-1">Usado para abrir conversa direta com o profissional a partir dos atendimentos.</p>
+                </div>
+
+                @if (permissionsRole == "Professional")
+                {
+                    <label class="flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all @(permissionsRestrictOwnPatients ? "bg-amber-50 border-amber-300" : "bg-slate-50 border-slate-200")">
+                        <input type="checkbox" @bind="permissionsRestrictOwnPatients"
+                               class="mt-0.5 h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500" />
+                        <div class="min-w-0">
+                            <div class="text-sm font-bold text-slate-800">Restringir acesso apenas aos próprios pacientes e agenda</div>
+                            <div class="text-xs text-slate-500 leading-snug">
+                                Quando ativo, este profissional verá exclusivamente os próprios atendimentos e pacientes no Painel, Agenda e SecretarIA (ideal para parceiros/autônomos). Secretária e Administrador continuam com visão Geral.
+                            </div>
+                        </div>
+                    </label>
+                }
+
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Telas e Módulos Liberados</label>
+                        <button type="button" @onclick="ResetToRoleDefaults" class="text-xs font-semibold text-indigo-600 hover:underline">
+                            Restaurar padrão do cargo
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        @foreach (var mod in StudioModules.All)
+                        {
+                            var isChecked = selectedModules.Contains(mod.Key);
+                            <label class="flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all @(isChecked ? "bg-indigo-50/70 border-indigo-300" : "bg-white border-slate-200 hover:bg-slate-50")">
+                                <input type="checkbox" checked="@isChecked"
+                                       @onchange="(e) => ToggleModule(mod.Key, (bool)(e.Value ?? false))"
+                                       class="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                                <div class="min-w-0">
+                                    <div class="text-sm font-semibold text-slate-800">@mod.Label</div>
+                                    <div class="text-xs text-slate-500 leading-snug">@mod.Description</div>
+                                </div>
+                            </label>
+                        }
+                    </div>
+                    <p class="text-xs text-slate-500 mt-3">
+                        As novas permissões passam a valer automaticamente no próximo login do colaborador.
+                    </p>
+                </div>
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <div class="flex justify-end gap-3">
+            <Button Variant="ghost" OnClick="ClosePermissionsModal">Cancelar</Button>
+            <Button Variant="primary" OnClick="SavePermissions" Disabled="isSavingPermissions">
+                @(isSavingPermissions ? "Salvando..." : "Salvar Permissões")
+            </Button>
+        </div>
+    </Footer>
+</Modal>
+
+<!-- TEAM-02: Reset Password Link Modal -->
+<Modal IsOpen="showResetLinkModal" OnClose="() => showResetLinkModal = false" Title="Link de Alteração de Senha Enviado">
+    <ChildContent>
+        @if (generatedResetLink != null)
+        {
+            <div class="space-y-4">
+                <Alert Type="success">
+                    Enviamos um e-mail com o link seguro de redefinição para <strong>@generatedResetLink.Email</strong>. Você também pode copiar o link abaixo para compartilhar rapidamente.
+                </Alert>
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Link Seguro</label>
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 break-all">
+                        @generatedResetLink.ResetLink
+                    </div>
+                </div>
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <div class="flex justify-end gap-2">
+            <Button Variant="ghost" OnClick="() => showResetLinkModal = false">Fechar</Button>
+            <Button Variant="primary" OnClick="CopyResetLink">Copiar Link</Button>
+        </div>
+    </Footer>
+</Modal>
+
+@code {
+    private bool isLoading = true;
+    private bool showInviteModal = false;
+    private bool isSending = false;
+    private string? busyMemberId;
+    private List<TeamMemberDto> teamMembers = new();
+    private TeamQuotaDto? quota;
+    private InviteRequest inviteModel = new();
+    private string? currentUserId;
+
+    // TEAM-03 Permissions state
+    private bool showPermissionsModal = false;
+    private bool isSavingPermissions = false;
+    private TeamMemberDto? editingMember;
+    private string permissionsRole = "Professional";
+    private bool permissionsRestrictOwnPatients = false;
+    private string? permissionsPhoneNumber;
+    private HashSet<string> selectedModules = new(StringComparer.OrdinalIgnoreCase);
+
+    // TEAM-02 Reset Link state
+    private bool showResetLinkModal = false;
+    private SupportResetLinkDto? generatedResetLink;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(c => c.Type == System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        await LoadTeam();
+    }
+
+    private async Task LoadTeam()
+    {
+        try
+        {
+            isLoading = true;
+            teamMembers = await AuthService.GetTeam();
+            quota = await AuthService.GetTeamQuota();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar equipe: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OpenInviteModal()
+    {
+        if (quota != null && !quota.CanInvite)
+        {
+            Snackbar.Add($"Limite de {quota.MaxUsers} usuários atingido no seu plano ({quota.SubscriptionPlan}). Faça upgrade para convidar novos membros.", Severity.Warning);
+            return;
+        }
+        inviteModel = new InviteRequest();
+        showInviteModal = true;
+    }
+
+    private void CloseInviteModal() => showInviteModal = false;
+
+    private async Task SendInvite()
+    {
+        if (string.IsNullOrWhiteSpace(inviteModel.Email) ||
+            string.IsNullOrWhiteSpace(inviteModel.FullName) ||
+            string.IsNullOrWhiteSpace(inviteModel.Role))
+        {
+            Snackbar.Add("Preencha todos os campos obrigatórios.", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            isSending = true;
+            await AuthService.Invite(inviteModel);
+            Snackbar.Add($"Convite enviado para {inviteModel.Email}", Severity.Success);
+            CloseInviteModal();
+            await LoadTeam();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao enviar convite: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSending = false;
+        }
+    }
+
+    private async Task ResendEmail(TeamMemberDto member)
+    {
+        try
+        {
+            busyMemberId = member.Id;
+            var msg = await AuthService.ResendTeamMemberEmail(member.Id);
+            Snackbar.Add(msg, Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao reenviar e-mail: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            busyMemberId = null;
+        }
+    }
+
+    private async Task SendResetPassword(TeamMemberDto member)
+    {
+        try
+        {
+            busyMemberId = member.Id;
+            generatedResetLink = await AuthService.SendTeamMemberPasswordReset(member.Id);
+            showResetLinkModal = true;
+            Snackbar.Add($"Link de redefinição enviado para {member.Email}!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar link de senha: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            busyMemberId = null;
+        }
+    }
+
+    private async Task CopyResetLink()
+    {
+        if (generatedResetLink == null) return;
+        await JS.InvokeVoidAsync("copyToClipboard", generatedResetLink.ResetLink);
+        Snackbar.Add("Link copiado para a área de transferência!", Severity.Success);
+    }
+
+    private void OpenPermissionsModal(TeamMemberDto member)
+    {
+        editingMember = member;
+        permissionsRole = member.Roles.Contains("Secretary", StringComparer.OrdinalIgnoreCase) ? "Secretary" : "Professional";
+        permissionsRestrictOwnPatients = member.RestrictToOwnPatients;
+        permissionsPhoneNumber = member.PhoneNumber;
+        selectedModules = new HashSet<string>(
+            member.AllowedModules.Any() ? member.AllowedModules : StudioModules.GetDefaultModulesForRoles(member.Roles),
+            StringComparer.OrdinalIgnoreCase);
+        showPermissionsModal = true;
+    }
+
+    private void ClosePermissionsModal()
+    {
+        showPermissionsModal = false;
+        editingMember = null;
+    }
+
+    private void ApplyRolePresetIfRequested()
+    {
+        // Mantém seleção atual ao trocar cargo; o admin pode clicar em "Restaurar padrão do cargo" se desejar.
+    }
+
+    private void ResetToRoleDefaults()
+    {
+        selectedModules = new HashSet<string>(
+            StudioModules.GetDefaultModulesForRoles(new[] { permissionsRole }),
+            StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void ToggleModule(string moduleKey, bool isChecked)
+    {
+        if (isChecked) selectedModules.Add(moduleKey);
+        else selectedModules.Remove(moduleKey);
+    }
+
+    private async Task SavePermissions()
+    {
+        if (editingMember == null) return;
+        try
+        {
+            isSavingPermissions = true;
+            var msg = await AuthService.UpdateTeamMemberPermissions(editingMember.Id, new UpdateTeamMemberPermissionsRequest
+            {
+                Role = permissionsRole,
+                RestrictToOwnPatients = permissionsRole == "Professional" && permissionsRestrictOwnPatients,
+                PhoneNumber = permissionsPhoneNumber,
+                AllowedModules = selectedModules.ToList()
+            });
+            Snackbar.Add(msg, Severity.Success);
+            ClosePermissionsModal();
+            await LoadTeam();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar permissões: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSavingPermissions = false;
+        }
+    }
+
+    private async Task ConfirmDelete(TeamMemberDto member)
+    {
+        if (member.Id == currentUserId)
+        {
+            Snackbar.Add("Você não pode remover a si mesmo.", Severity.Warning);
+            return;
+        }
+
+        if (await JS.InvokeAsync<bool>("confirm", $"Tem certeza que deseja remover {member.FullName}?"))
+        {
+            try
+            {
+                await AuthService.DeleteMember(member.Id);
+                Snackbar.Add("Membro removido com sucesso.", Severity.Success);
+                await LoadTeam();
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Erro ao remover: {ex.Message}", Severity.Error);
+            }
+        }
+    }
+
+    private static bool IsAdmin(TeamMemberDto member) =>
+        member.Roles.Any(r => r.Equals("Admin", StringComparison.OrdinalIgnoreCase) || r.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase));
+
+    private string GetInitials(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return "U";
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) return parts[0][0].ToString().ToUpper();
+        return $"{parts[0][0]}{parts[^1][0]}".ToUpper();
+    }
+
+    private string GetRoleBadgeClass(string role) => role switch
+    {
+        "Admin" => "bg-purple-100 text-purple-800",
+        "Professional" => "bg-blue-100 text-blue-800",
+        "Secretary" => "bg-pink-100 text-pink-800",
+        _ => "bg-gray-100 text-gray-800"
+    };
+
+    private string TranslateRole(string role) => role switch
+    {
+        "Admin" => "Administrador",
+        "Professional" => "Profissional",
+        "Secretary" => "Secretária",
+        "Profissional" => "Profissional",
+        "Secretária" => "Secretária",
+        _ => role
+    };
+}

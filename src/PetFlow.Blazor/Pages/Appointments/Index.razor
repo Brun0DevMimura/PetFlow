@@ -1,0 +1,579 @@
+@page "/agenda"
+@using PetFlow.Shared.DTOs.Appointments
+@using PetFlow.Shared.DTOs.Patients
+@using PetFlow.Shared.DTOs.Schedule
+@using PetFlow.Shared.DTOs.External
+@using PetFlow.Domain.Entities
+@using PetFlow.Blazor.Pages.Patients
+@using PetFlow.Blazor.Services
+@using PetFlow.Blazor.Models
+
+<PageTitle>Agenda</PageTitle>
+
+<style>
+    .agenda-container {
+        background: transparent;
+        min-height: 100dvh;
+        padding: 16px 20px 32px 20px;
+        max-width: 1600px;
+        margin: 0 auto;
+    }
+
+    .agenda-header {
+        margin-bottom: 0;
+    }
+
+    .agenda-title {
+        font-size: 1.65rem;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        color: var(--sf-ink);
+        margin-bottom: 2px;
+    }
+
+    .agenda-subtitle {
+        color: var(--sf-muted);
+        font-size: 0.875rem;
+    }
+
+    .calendar-controls {
+        background: var(--sf-surface);
+        border: 1px solid var(--sf-border);
+        border-radius: 18px;
+        padding: 16px 20px;
+        margin-bottom: 20px;
+        box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.14);
+    }
+
+    .period-navigation {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .period-text {
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: var(--sf-ink);
+        min-width: 180px;
+    }
+
+    .period-subtext {
+        font-size: 0.8rem;
+        color: var(--sf-muted);
+        margin-top: 2px;
+    }
+
+    .view-toggle {
+        display: flex;
+        gap: 4px;
+        background: var(--sf-surface-2);
+        border: 1px solid var(--sf-border);
+        padding: 4px;
+        border-radius: 12px;
+    }
+
+    .view-btn {
+        padding: 7px 16px;
+        border: none;
+        background: transparent;
+        color: var(--sf-muted);
+        font-weight: 600;
+        font-size: 0.825rem;
+        border-radius: 9px;
+        cursor: pointer;
+        transition: all 0.16s ease;
+    }
+
+    .view-btn:hover {
+        color: var(--sf-ink);
+    }
+
+    .view-btn.active {
+        background: var(--sf-primary);
+        color: #FFFFFF;
+        box-shadow: 0 4px 12px -4px rgba(var(--sf-primary-rgb), 0.55);
+    }
+
+    .calendar-grid {
+        background: var(--sf-surface);
+        border: 1px solid var(--sf-border);
+        border-radius: 18px;
+        padding: 20px;
+        box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.14);
+        overflow-x: auto;
+    }
+
+    .week-header {
+        display: grid;
+        grid-template-columns: 80px repeat(7, 1fr);
+        margin-bottom: 16px;
+        padding-bottom: 12px;
+        border-bottom: 2px solid #EDF2F4;
+    }
+
+    .day-header {
+        text-align: center;
+    }
+
+    .day-name {
+        font-size: 0.85rem;
+        color: #5A7A8A;
+        margin-bottom: 4px;
+    }
+
+    .day-number {
+        font-size: 1.5rem;
+        font-weight: 600;
+        color: #1A7A8E;
+    }
+
+    .time-grid {
+        display: grid;
+        grid-template-columns: 80px repeat(7, 1fr);
+        gap: 12px;
+    }
+
+    .time-slot {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #5A7A8A;
+        font-size: 0.85rem;
+        font-weight: 500;
+        height: 80px;
+        border-top: 1px dashed #E8EDEF;
+    }
+
+    .day-column {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .time-cell {
+        height: 80px;
+        border: 1px dashed #E8EDEF;
+        border-radius: 8px;
+        background: #FAFBFC;
+        position: relative;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .time-cell:hover {
+        background: #F0F4F6;
+        border-color: #1A7A8E;
+    }
+
+    .appointment-card {
+        height: 100%;
+        padding: 12px;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: all 0.2s;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+    }
+
+    .appointment-card * {
+        pointer-events: none;
+    }
+
+    .appointment-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    }
+
+    .status-confirmed {
+        background: linear-gradient(135deg, #10B981 0%, #059669 100%) !important;
+        color: white !important;
+    }
+
+    .status-scheduled {
+        background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%) !important;
+        color: white !important;
+    }
+
+    .status-awaiting {
+        background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%) !important;
+        color: white !important;
+    }
+
+    .status-canceled {
+        background: linear-gradient(135deg, #94A3B8 0%, #64748B 100%) !important;
+        color: white !important;
+        text-decoration: line-through;
+    }
+
+    .status-absent {
+        background: linear-gradient(135deg, #DC2626 0%, #B91C1C 100%) !important;
+        color: white !important;
+    }
+
+    .status-incomplete {
+        background: linear-gradient(135deg, #8B5CF6 0%, #6D28D9 100%) !important;
+        color: white !important;
+    }
+
+    .status-rescheduled {
+        background: linear-gradient(135deg, #06B6D4 0%, #0891B2 100%) !important;
+        color: white !important;
+    }
+
+    .status-completed {
+        background: linear-gradient(135deg, #15803D 0%, #166534 100%) !important;
+        color: white !important;
+    }
+
+    .status-postsales {
+        background: linear-gradient(135deg, #EC4899 0%, #DB2777 100%) !important;
+        color: white !important;
+    }
+
+    .patient-name {
+        font-weight: 600;
+        font-size: 0.95rem;
+        margin-bottom: 4px;
+    }
+
+    .appointment-type {
+        font-size: 0.75rem;
+        background: rgba(255, 255, 255, 0.3);
+        padding: 2px 8px;
+        border-radius: 4px;
+        display: inline-block;
+    }
+
+    .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        margin-top: 20px;
+        padding: 14px 20px;
+        background: var(--sf-surface);
+        border: 1px solid var(--sf-border);
+        border-radius: 16px;
+    }
+
+    .legend-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.825rem;
+        color: var(--sf-muted);
+    }
+
+    .legend-color {
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        flex-shrink: 0;
+    }
+
+    /* Responsividade Mobile */
+    @@media (max-width: 768px) {
+        .agenda-container {
+            padding: 12px 12px 96px 12px !important;
+        }
+
+        .agenda-title {
+            font-size: 1.35rem;
+        }
+
+        .calendar-controls {
+            padding: 12px;
+            margin-bottom: 14px;
+        }
+
+        .period-navigation {
+            gap: 6px;
+        }
+
+        .period-text {
+            font-size: 0.9rem !important;
+            min-width: auto !important;
+        }
+
+        .period-subtext {
+            font-size: 0.75rem !important;
+        }
+
+        .view-toggle {
+            padding: 3px;
+        }
+
+        .view-btn {
+            padding: 6px 8px;
+            font-size: 0.75rem;
+        }
+
+        .legend {
+            gap: 10px;
+            padding: 12px;
+            margin-top: 14px;
+        }
+
+        .legend-item {
+            font-size: 0.75rem;
+        }
+    }
+</style>
+
+<div class="agenda-container" tabindex="0" @onkeydown="HandleKeyDown" style="outline: none;">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
+        <div class="agenda-header">
+            <h1 class="agenda-title">Agenda</h1>
+            <p class="agenda-subtitle">Gerencie todos os atendimentos e balcão</p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+            <button @onclick="OpenCreateDialog"
+                    class="sf-btn-primary font-bold px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-xl flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+                <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4" />
+                </svg>
+                <span class="hidden sm:inline">Novo @SettingsService.GetAppointmentLabel().ToLower()</span>
+                <span class="sm:hidden">Novo</span>
+            </button>
+
+            <button @onclick="OpenBlockDialog"
+                    class="bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 font-semibold px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl transition-colors flex items-center gap-1.5 border border-rose-500/25 text-xs sm:text-sm cursor-pointer">
+                <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                <span class="hidden sm:inline">Bloquear Agenda</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- TH2-09 + SPRINT P1: Legenda Moderna Interativa (Filtro de 3 cliques: Somente -> Ocultar -> Todos) -->
+    <div class="mb-3 sm:mb-4 px-3 py-2.5 rounded-2xl border backdrop-blur-md flex items-center gap-2 overflow-x-auto scrollbar-none shadow-2xs"
+         style="background: var(--sf-surface); border-color: var(--sf-border);">
+        <span class="text-[10px] font-mono uppercase tracking-wider font-extrabold shrink-0 pr-1.5 border-r" style="color: var(--sf-muted); border-color: var(--sf-border);"
+              title="1º clique: somente este status | 2º clique: ocultar este status | 3º clique: mostrar todos">
+            Status
+        </span>
+        <button type="button" @onclick="() => ToggleStatusFilter(AppointmentStatus.Scheduled)"
+                title="@GetStatusChipTitle(AppointmentStatus.Scheduled, "Agendado")"
+                class="@GetStatusChipClass(AppointmentStatus.Scheduled, "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200/70 text-[11px] font-semibold whitespace-nowrap shrink-0")">
+            <span class="w-2 h-2 rounded-full bg-blue-500"></span> Agendado
+        </button>
+        <button type="button" @onclick="() => ToggleStatusFilter(AppointmentStatus.AwaitingConfirmation)"
+                title="@GetStatusChipTitle(AppointmentStatus.AwaitingConfirmation, "Aguardando")"
+                class="@GetStatusChipClass(AppointmentStatus.AwaitingConfirmation, "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200/70 text-[11px] font-semibold whitespace-nowrap shrink-0")">
+            <span class="w-2 h-2 rounded-full bg-amber-500"></span> Aguardando
+        </button>
+        <button type="button" @onclick="() => ToggleStatusFilter(AppointmentStatus.Confirmed)"
+                title="@GetStatusChipTitle(AppointmentStatus.Confirmed, "Confirmado")"
+                class="@GetStatusChipClass(AppointmentStatus.Confirmed, "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[11px] font-semibold whitespace-nowrap shrink-0")">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Confirmado
+        </button>
+        <button type="button" @onclick="() => ToggleStatusFilter(AppointmentStatus.Completed)"
+                title="@GetStatusChipTitle(AppointmentStatus.Completed, "Concluído")"
+                class="@GetStatusChipClass(AppointmentStatus.Completed, "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-50 text-green-800 border border-green-200/70 text-[11px] font-semibold whitespace-nowrap shrink-0")">
+            <span class="w-2 h-2 rounded-full bg-green-600"></span> Concluído
+        </button>
+        <button type="button" @onclick="() => ToggleStatusFilter(AppointmentStatus.Absent)"
+                title="@GetStatusChipTitle(AppointmentStatus.Absent, "Falta")"
+                class="@GetStatusChipClass(AppointmentStatus.Absent, "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-200/70 text-[11px] font-semibold whitespace-nowrap shrink-0")">
+            <span class="w-2 h-2 rounded-full bg-red-500"></span> Falta
+        </button>
+        <button type="button" @onclick="() => ToggleStatusFilter(AppointmentStatus.Incomplete)"
+                title="@GetStatusChipTitle(AppointmentStatus.Incomplete, "Não Concluído")"
+                class="@GetStatusChipClass(AppointmentStatus.Incomplete, "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200/70 text-[11px] font-semibold whitespace-nowrap shrink-0")">
+            <span class="w-2 h-2 rounded-full bg-purple-500"></span> Não Concluído
+        </button>
+        <button type="button" @onclick="() => ToggleStatusFilter(AppointmentStatus.Rescheduled)"
+                title="@GetStatusChipTitle(AppointmentStatus.Rescheduled, "Reagendado")"
+                class="@GetStatusChipClass(AppointmentStatus.Rescheduled, "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200/70 text-[11px] font-semibold whitespace-nowrap shrink-0")">
+            <span class="w-2 h-2 rounded-full bg-cyan-500"></span> Reagendado
+        </button>
+        <button type="button" @onclick="() => ToggleStatusFilter(AppointmentStatus.Canceled)"
+                title="@GetStatusChipTitle(AppointmentStatus.Canceled, "Cancelado")"
+                class="@GetStatusChipClass(AppointmentStatus.Canceled, "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold whitespace-nowrap shrink-0")">
+            <span class="w-2 h-2 rounded-full bg-slate-400"></span> Cancelado
+        </button>
+        @if (statusFilterMode != 0)
+        {
+            <button type="button" @onclick="ClearStatusFilter"
+                    class="ml-auto px-2.5 py-1 rounded-full bg-slate-800 text-white text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer hover:bg-slate-700">
+                Mostrar todos
+            </button>
+        }
+    </div>
+
+    <div class="calendar-controls md:sticky md:top-[60px] md:z-20">
+        <div class="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center">
+            
+            <!-- Professional Filter (Ocultado na visão Balcão pois o Balcão já possui chips de profissionais nativos) -->
+            @if (professionals.Count > 0 && currentView != "desk")
+            {
+                <div class="w-full sm:w-64">
+                    <Select TValue="string" 
+                            Label="Filtrar Profissional"
+                            @bind-Value="selectedProfessionalFilter"
+                            @bind-Value:after="FilterAppointments"
+                            FullWidth="true">
+                        <option value="">Todos os Profissionais</option>
+                        @foreach (var p in professionals)
+                        {
+                            <option value="@p.Id">@p.FullName</option>
+                        }
+                    </Select>
+                </div>
+            }
+            
+            <!-- View Toggle (Order 1 on Mobile) -->
+            <div class="view-toggle w-full sm:w-auto flex justify-center order-1 sm:order-2">
+                <button class="view-btn flex-1 sm:flex-none @(currentView == "desk" ? "active" : "")" 
+                        @onclick='() => ChangeView("desk")'
+                        title="Agenda Diária Multi-Profissional (Visão de Balcão)">
+                    Balcão
+                </button>
+                <button class="view-btn flex-1 sm:flex-none @(currentView == "day" ? "active" : "")" 
+                        @onclick='() => ChangeView("day")'>
+                    Dia
+                </button>
+                <button class="view-btn flex-1 sm:flex-none @(currentView == "week" ? "active" : "")" 
+                        @onclick='() => ChangeView("week")'>
+                    Semana
+                </button>
+                <button class="view-btn flex-1 sm:flex-none @(currentView == "month" ? "active" : "")" 
+                        @onclick='() => ChangeView("month")'>
+                    Mês
+                </button>
+            </div>
+
+            <!-- Navigation (Order 2 on Mobile) -->
+            <div class="period-navigation justify-between w-full sm:w-auto order-2 sm:order-1">
+                <button @onclick="PreviousPeriod"
+                        class="p-2 text-gray-600 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition-colors">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                    </svg>
+                </button>
+                <div class="text-center">
+                    <!-- Desktop Date -->
+                    <div class="period-text hidden sm:block">@GetMonthYearText()</div>
+                    <div class="period-subtext hidden sm:block">@GetWeekRangeText()</div>
+                    
+                    <!-- Mobile Date (Unified & Simplified) -->
+                    <div class="period-text sm:hidden text-sm">@GetMobileDateText()</div>
+                </div>
+                <button @onclick="NextPeriod"
+                        class="p-2 text-gray-600 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition-colors">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @if (loading)
+    {
+        <div class="flex justify-center items-center py-16">
+            <div class="w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+        </div>
+    }
+    else
+    {
+        @if (currentView == "desk")
+        {
+            <DeskView Appointments="@appointments" Professionals="@deskProfessionals" CurrentDate="@currentDate"
+                      OnAppointmentClick="OpenEditDialog" OnCopyAppointment="CopyAppointment"
+                      OnDeskSlotClick="HandleDeskSlotClick"
+                      StartHour="@startHour" EndHour="@endHour" />
+        }
+        else if (currentView == "day")
+        {
+            <DayView Appointments="@appointments" BlockedDates="@blockedDates" Holidays="@holidays" CurrentDate="@currentDate" 
+                     ClipboardAppointment="@_clipboardAppointment"
+                     OnAppointmentClick="OpenEditDialog" OnCopyAppointment="CopyAppointment" OnSlotClick="HandleSlotClick" OnBlockClick="HandleBlockClick"
+                     OnAppointmentMoved="HandleAppointmentMoved"
+                     StartHour="@startHour" EndHour="@endHour" />
+        }
+        else if (currentView == "week")
+        {
+            <WeekView Appointments="@appointments" BlockedDates="@blockedDates" Holidays="@holidays" CurrentDate="@currentDate" 
+                      ClipboardAppointment="@_clipboardAppointment"
+                      OnAppointmentClick="OpenEditDialog" OnCopyAppointment="CopyAppointment" OnSlotClick="HandleSlotClick" OnBlockClick="HandleBlockClick"
+                      OnAppointmentMoved="HandleAppointmentMoved"
+                      StartHour="@startHour" EndHour="@endHour" />
+        }
+        else if (currentView == "month")
+        {
+            <MonthView Appointments="@appointments" BlockedDates="@blockedDates" Holidays="@holidays" CurrentDate="@currentDate" 
+                       ClipboardAppointment="@_clipboardAppointment"
+                       OnAppointmentClick="OpenEditDialog" OnCopyAppointment="CopyAppointment" OnDateClick="HandleDateClick" OnBlockClick="HandleBlockClick" 
+                       OnAppointmentMoved="HandleAppointmentMoved" />
+        }
+
+        @if (_clipboardAppointment != null)
+        {
+            <div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900/95 text-white backdrop-blur-md px-4 py-3 rounded-2xl shadow-2xl border border-gray-700/60 flex items-center justify-between gap-3 sm:gap-6 max-w-lg w-[94%] sm:w-auto transition-all animate-bounce-short">
+                <div class="flex items-center gap-3 min-w-0">
+                    <span class="flex-shrink-0 p-2 bg-blue-500/20 text-blue-400 rounded-xl">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                        </svg>
+                    </span>
+                    <div class="truncate">
+                        <div class="text-[11px] text-blue-300 font-semibold uppercase tracking-wider">Consulta Copiada</div>
+                        <div class="text-sm font-bold text-white truncate">
+                            @_clipboardAppointment.PatientName 
+                            <span class="text-xs font-normal text-gray-400 font-mono">(@GetDurationText(_clipboardAppointment))</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <span class="text-xs text-gray-300 hidden md:inline">Toque no horário vago para colar</span>
+                    <button type="button" 
+                            @onclick="ClearClipboard"
+                            class="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 active:bg-white/30 text-xs font-semibold text-gray-200 hover:text-white px-3 py-2 rounded-xl transition-all shadow-sm focus:outline-none focus:ring-2 focus:ring-white/20">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                        <span>Cancelar</span>
+                    </button>
+                </div>
+            </div>
+        }
+
+        @* Legenda de status movida para o início da tela (TH2-09) *@
+    }
+
+    <AppointmentDialog @key="_dialogKey"
+                       IsOpen="isAppointmentDialogOpen"
+                       IsOpenChanged="@((val) => isAppointmentDialogOpen = val)"
+                       Model="createModel"
+                       UpdateModel="updateModel"
+                       Patients="patients"
+                       IsEdit="isEditMode"
+                       OnClose="CloseDialog"
+                       OnCreate="HandleCreate"
+                       OnUpdate="HandleUpdate"
+                       OnEvolve="HandleEvolve"
+                       OnCopy="CopyAppointment"
+                       OnDelete="HandleDelete" />
+
+    <PatientDialog IsOpen="isPatientDialogOpen"
+                   IsOpenChanged="@((val) => { isPatientDialogOpen = val; })"
+                   Model="patientModel"
+                   IsEdit="true"
+                   PatientId="@(evolvingPatientId ?? Guid.Empty)"
+                   InitialTab="evolutions"
+                   OnSave="HandlePatientSave" />
+                   
+    <BlockDateDialog IsOpen="isBlockDialogOpen"
+                     IsOpenChanged="@((val) => isBlockDialogOpen = val)"
+                     Model="blockModel"
+                     OnSave="HandleBlockSave" 
+                     ExistingAppointments="appointments" />
+</div>

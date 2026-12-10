@@ -1,0 +1,443 @@
+@using PetFlow.Shared.DTOs.Appointments
+@using PetFlow.Shared.DTOs.Operations
+@using PetFlow.Shared.DTOs.Schedule
+@using PetFlow.Shared.Utils
+@using PetFlow.Domain.Entities
+
+@* APT-07: Agenda Diária Multi-Profissional ("Visão de Balcão") *@
+<div class="sf-card rounded-2xl overflow-hidden">
+    <!-- Barra de Chips Rápidos de Profissionais (inspirada na Visão de Balcão) -->
+    <div class="px-3 sm:px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2.5"
+         style="background: var(--sf-surface-2); border-color: var(--sf-border);">
+        <div class="flex items-center gap-2">
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold text-white"
+                  style="background: var(--sf-primary)">
+                @CurrentDate.ToString("ddd, dd MMM", new System.Globalization.CultureInfo("pt-BR"))
+            </span>
+            <span class="text-xs font-semibold" style="color: var(--sf-muted)">
+                @DayAppointments.Count atendimento@(DayAppointments.Count == 1 ? "" : "s") no dia
+            </span>
+        </div>
+
+        <div class="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 custom-scrollbar">
+            <button type="button"
+                    @onclick="() => focusedProfessionalId = null"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border transition-all whitespace-nowrap cursor-pointer"
+                    style="background: @(focusedProfessionalId == null ? "var(--sf-primary)" : "var(--sf-surface)"); color: @(focusedProfessionalId == null ? "#FFFFFF" : "var(--sf-muted)"); border-color: @(focusedProfessionalId == null ? "var(--sf-primary)" : "var(--sf-border)");">
+                <span>Todos (@VisibleColumns.Count)</span>
+            </button>
+            @foreach (var prof in Professionals)
+            {
+                var count = GetProfessionalCount(prof.UserId);
+                var isSelected = focusedProfessionalId == prof.UserId;
+                <button type="button"
+                        @onclick="() => ToggleFocusProfessional(prof.UserId)"
+                        class="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full text-xs font-semibold border transition-all whitespace-nowrap cursor-pointer"
+                        style="background: @(isSelected ? "rgba(var(--sf-primary-rgb), 0.14)" : "var(--sf-surface)"); color: @(isSelected ? "var(--sf-primary)" : "var(--sf-ink)"); border-color: @(isSelected ? "var(--sf-primary)" : "var(--sf-border)");">
+                    <span class="w-5 h-5 rounded-full text-[10px] font-bold text-white flex items-center justify-center flex-shrink-0"
+                          style="background-color: @prof.AgendaColor">
+                        @GetInitials(prof.FullName)
+                    </span>
+                    <span class="truncate max-w-[96px]">@GetFirstName(prof.FullName)</span>
+                    <span class="px-1.5 py-0.2 rounded-full text-[10px] font-bold" style="color: var(--sf-muted)">@count</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    <!-- Grid Principal + Painel Lateral de Detalhes/Comanda -->
+    <div class="flex flex-col xl:flex-row">
+        <!-- Grade Multi-Coluna por Profissional -->
+        <div class="flex-1 overflow-x-auto custom-scrollbar">
+            @if (VisibleColumns.Count == 0)
+            {
+                <div class="p-12 text-center text-sm" style="color: var(--sf-muted)">
+                    Nenhum profissional encontrado para exibir na visão de balcão.
+                </div>
+            }
+            else
+            {
+                var colCount = VisibleColumns.Count;
+                var minWidthPx = Math.Max(300, 56 + colCount * 180);
+                <div style="min-width: @(minWidthPx)px;">
+                    <!-- Cabeçalho das Colunas -->
+                    <div class="grid border-b sticky top-0 z-20"
+                         style="grid-template-columns: 56px repeat(@colCount, minmax(170px, 1fr)); background: var(--sf-surface); border-color: var(--sf-border);">
+                        <div class="py-3 px-2 text-center text-[11px] font-semibold text-slate-400 border-r border-slate-100">
+                            Hora
+                        </div>
+                        @foreach (var col in VisibleColumns)
+                        {
+                            var count = GetProfessionalCount(col.UserId);
+                            <div class="py-2.5 px-3 text-center border-r border-slate-100 last:border-r-0"
+                                 style="border-bottom: 3px solid @col.AgendaColor;">
+                                <div class="flex items-center justify-center gap-1.5">
+                                    <span class="text-xs font-bold text-slate-800 truncate">@col.FullName</span>
+                                    <span class="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
+                                        @count
+                                    </span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Corpo da Grade Horária -->
+                    <div class="relative grid"
+                         style="grid-template-columns: 56px repeat(@colCount, minmax(170px, 1fr));">
+                        <!-- Linha da Hora Atual (quando visualizando Hoje) -->
+                        @if (IsToday && CurrentTimeOffsetPercent >= 0 && CurrentTimeOffsetPercent <= 100)
+                        {
+                            <div class="absolute left-0 right-0 z-10 pointer-events-none flex items-center"
+                                 style="top: @(CurrentTimeOffsetPercent.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%;">
+                                <div class="w-16 text-right pr-1.5">
+                                    <span class="inline-block px-1 py-0.5 rounded bg-rose-500 text-white text-[9px] font-bold leading-none">
+                                        @DateTime.Now.ToString("HH:mm")
+                                    </span>
+                                </div>
+                                <div class="flex-1 h-[2px] bg-rose-500/80"></div>
+                            </div>
+                        }
+
+                        <!-- Coluna de Horas -->
+                        <div class="border-r border-slate-100 bg-slate-50/40">
+                            @for (int h = StartHour; h <= EndHour; h++)
+                            {
+                                <div class="h-20 border-b border-slate-100 px-2 pt-1.5 text-right text-[11px] font-semibold text-slate-400">
+                                    @($"{h:00}:00")
+                                </div>
+                            }
+                        </div>
+
+                        <!-- Colunas dos Profissionais -->
+                        @foreach (var col in VisibleColumns)
+                        {
+                            var colAppts = GetAppointmentsForColumn(col.UserId);
+                            <div class="relative border-r border-slate-100 last:border-r-0"
+                                 style="background-color: @GetColumnSoftBg(col.AgendaColor);">
+                                <!-- Slots clicáveis para novo agendamento -->
+                                @for (int h = StartHour; h <= EndHour; h++)
+                                {
+                                    var hourSlot = h;
+                                    <div @onclick="() => HandleEmptySlotClick(col.UserId, hourSlot)"
+                                         class="h-20 border-b border-slate-200/60 hover:bg-blue-50/40 cursor-pointer transition-colors group relative">
+                                        <span class="opacity-0 group-hover:opacity-100 transition-opacity absolute right-2 top-1 text-[10px] font-semibold text-blue-600">
+                                            + Agendar
+                                        </span>
+                                    </div>
+                                }
+
+                                <!-- Cards dos Agendamentos posicionados proporcionalmente -->
+                                @foreach (var appt in colAppts)
+                                {
+                                    var topPx = GetTopPx(appt.Start);
+                                    var heightPx = GetHeightPx(appt.Start, appt.End);
+                                    var isSelected = selectedAppointment?.Id == appt.Id;
+                                    var borderColor = !string.IsNullOrWhiteSpace(appt.ServiceTypeColor) ? appt.ServiceTypeColor : col.AgendaColor;
+
+                                    <div @onclick="() => SelectAppointment(appt)"
+                                         @onclick:stopPropagation="true"
+                                         @ondblclick="() => OnAppointmentClick.InvokeAsync(appt)"
+                                         class="absolute left-1.5 right-1.5 rounded-xl shadow-xs hover:shadow-md border transition-all cursor-pointer p-2 overflow-hidden flex flex-col justify-between @(isSelected ? "ring-2 z-20" : "z-10")"
+                                         style="top: @(topPx)px; height: @(heightPx)px; background: var(--sf-surface); border-color: @(isSelected ? "var(--sf-primary)" : "var(--sf-border)"); border-left: 4px solid @borderColor;">
+                                        <div class="min-w-0">
+                                            <div class="flex items-center justify-between gap-1 text-[10px] font-bold" style="color: @borderColor;">
+                                                <span>@appt.Start.ToString("HH:mm") - @appt.End.ToString("HH:mm")</span>
+                                                <span class="px-1.5 py-0.2 rounded-full text-[9px] @GetStatusBadgeClass(appt.Status)">
+                                                    @GetStatusShortLabel(appt.Status)
+                                                </span>
+                                            </div>
+                                            <div class="text-xs font-bold text-slate-900 truncate mt-0.5">
+                                                @appt.PatientName
+                                            </div>
+                                            @if (heightPx >= 62)
+                                            {
+                                                <div class="flex items-center gap-1 mt-0.5 text-[11px] text-slate-500 truncate">
+                                                    @if (appt.IsHomeCare)
+                                                    {
+                                                        <span class="text-amber-600 font-semibold">🏠 Home Care</span>
+                                                    }
+                                                    else if (!string.IsNullOrWhiteSpace(appt.ServiceTypeName))
+                                                    {
+                                                        <span class="truncate">@appt.ServiceTypeName</span>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        <!-- Painel Lateral de Detalhes / Comanda -->
+        <div class="w-full xl:w-80 border-t xl:border-t-0 xl:border-l p-4 flex-shrink-0"
+             style="background: var(--sf-surface-2); border-color: var(--sf-border);">
+            @if (selectedAppointment == null)
+            {
+                <div class="h-full min-h-[220px] flex flex-col items-center justify-center text-center px-4">
+                    <div class="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-slate-400 mb-3 shadow-xs">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                        </svg>
+                    </div>
+                    <h4 class="text-sm font-bold text-slate-800">Nenhum atendimento selecionado</h4>
+                    <p class="text-xs text-slate-500 mt-1">
+                        Toque em um agendamento na grade para ver detalhes rápidos, rota Home Care ou abrir a edição.
+                    </p>
+                </div>
+            }
+            else
+            {
+                <div class="space-y-3.5">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold @GetStatusBadgeClass(selectedAppointment.Status)">
+                                @GetStatusLabel(selectedAppointment.Status)
+                            </span>
+                            <h3 class="text-base font-bold text-slate-900 mt-1.5">@selectedAppointment.PatientName</h3>
+                            <p class="text-xs text-slate-500">
+                                @selectedAppointment.Start.ToString("dd/MM/yyyy") • @selectedAppointment.Start.ToString("HH:mm") às @selectedAppointment.End.ToString("HH:mm")
+                            </p>
+                        </div>
+                        <button type="button" @onclick="() => selectedAppointment = null"
+                                class="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/60">
+                            ✕
+                        </button>
+                    </div>
+
+                    <div class="bg-white rounded-xl border border-slate-200 p-3 space-y-2 text-xs">
+                        <div class="flex justify-between">
+                            <span class="text-slate-500">Profissional</span>
+                            <span class="font-semibold text-slate-800">@(selectedAppointment.ProfessionalName ?? "Não atribuído")</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-500">Serviço</span>
+                            <span class="font-semibold text-slate-800">@(selectedAppointment.ServiceTypeName ?? "Atendimento padrão")</span>
+                        </div>
+                        @if (selectedAppointment.ServicePrice.HasValue && selectedAppointment.ServicePrice.Value > 0)
+                        {
+                            <div class="flex justify-between">
+                                <span class="text-slate-500">Valor</span>
+                                <span class="font-bold text-emerald-700">R$ @selectedAppointment.ServicePrice.Value.ToString("N2")</span>
+                            </div>
+                        }
+                        @if (selectedAppointment.TotalSessions > 0)
+                        {
+                            <div class="flex justify-between">
+                                <span class="text-slate-500">Sessões do Plano</span>
+                                <span class="font-semibold text-blue-700">@selectedAppointment.UsedSessions / @selectedAppointment.TotalSessions</span>
+                            </div>
+                        }
+                    </div>
+
+                    @if (selectedAppointment.IsHomeCare)
+                    {
+                        <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2 text-xs">
+                            <div class="font-bold text-amber-900">🏠 Atendimento a Domicílio</div>
+                            @if (!string.IsNullOrWhiteSpace(selectedAppointment.HomeCareAddress))
+                            {
+                                <p class="text-amber-800">@selectedAppointment.HomeCareAddress</p>
+                            }
+                            @if (selectedAppointment.HomeCareDistanceKm.HasValue || selectedAppointment.HomeCareTravelCost.HasValue)
+                            {
+                                <div class="flex justify-between text-[11px] font-semibold text-amber-900 pt-1 border-t border-amber-200/70">
+                                    <span>Distância: @(selectedAppointment.HomeCareDistanceKm?.ToString("N1") ?? "-") km</span>
+                                    <span>Deslocamento: R$ @(selectedAppointment.HomeCareTravelCost?.ToString("N2") ?? "0,00")</span>
+                                </div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(selectedAppointment.HomeCareAddress))
+                            {
+                                <div class="flex gap-2 pt-1">
+                                    <a href="@HomeCareHelper.BuildGoogleMapsUrl(selectedAppointment.HomeCareAddress)" target="_blank" rel="noopener"
+                                       class="flex-1 text-center py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100/60">
+                                        📍 Maps
+                                    </a>
+                                    <a href="@HomeCareHelper.BuildWazeUrl(selectedAppointment.HomeCareAddress)" target="_blank" rel="noopener"
+                                       class="flex-1 text-center py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100/60">
+                                        🚗 Waze
+                                    </a>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(selectedAppointment.Notes))
+                    {
+                        <div class="bg-white rounded-xl border border-slate-200 p-3 text-xs">
+                            <span class="font-semibold text-slate-500 block mb-1">Observações</span>
+                            <p class="text-slate-700 whitespace-pre-line">@selectedAppointment.Notes</p>
+                        </div>
+                    }
+
+                    <div class="flex flex-col gap-2 pt-1">
+                        <button type="button" @onclick="() => OnAppointmentClick.InvokeAsync(selectedAppointment)"
+                                class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors">
+                            Editar / Alterar Status
+                        </button>
+                        <button type="button" @onclick="() => OnCopyAppointment.InvokeAsync(selectedAppointment)"
+                                class="w-full py-2 px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors">
+                            Copiar Agendamento
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public List<AppointmentDto> Appointments { get; set; } = new();
+    [Parameter] public List<ProfessionalCommissionConfigDto> Professionals { get; set; } = new();
+    [Parameter] public DateTime CurrentDate { get; set; } = DateTime.Today;
+    [Parameter] public int StartHour { get; set; } = 7;
+    [Parameter] public int EndHour { get; set; } = 20;
+    [Parameter] public EventCallback<AppointmentDto> OnAppointmentClick { get; set; }
+    [Parameter] public EventCallback<AppointmentDto> OnCopyAppointment { get; set; }
+    [Parameter] public EventCallback<(DateTime SlotTime, string? ProfessionalId)> OnDeskSlotClick { get; set; }
+
+    private string? focusedProfessionalId;
+    private AppointmentDto? selectedAppointment;
+    private const int HourHeightPx = 80;
+
+    private bool IsToday => CurrentDate.Date == DateTime.Today;
+
+    private List<AppointmentDto> DayAppointments => Appointments
+        .Where(a => a.Start.Date == CurrentDate.Date && a.Status != AppointmentStatus.Canceled)
+        .OrderBy(a => a.Start)
+        .ToList();
+
+    private List<ProfessionalCommissionConfigDto> VisibleColumns
+    {
+        get
+        {
+            var list = string.IsNullOrWhiteSpace(focusedProfessionalId)
+                ? Professionals.ToList()
+                : Professionals.Where(p => p.UserId == focusedProfessionalId).ToList();
+
+            // Se houver agendamentos sem profissional atribuído, adiciona coluna "Sem Profissional"
+            if (string.IsNullOrWhiteSpace(focusedProfessionalId) &&
+                DayAppointments.Any(a => string.IsNullOrWhiteSpace(a.ProfessionalId)))
+            {
+                list.Add(new ProfessionalCommissionConfigDto
+                {
+                    UserId = "__unassigned__",
+                    FullName = "Sem Profissional",
+                    AgendaColor = "#64748B"
+                });
+            }
+
+            return list;
+        }
+    }
+
+    private double CurrentTimeOffsetPercent
+    {
+        get
+        {
+            var totalMinutes = (EndHour - StartHour + 1) * 60.0;
+            var elapsed = (DateTime.Now.TimeOfDay - TimeSpan.FromHours(StartHour)).TotalMinutes;
+            return (elapsed / totalMinutes) * 100.0;
+        }
+    }
+
+    private void ToggleFocusProfessional(string userId)
+    {
+        focusedProfessionalId = focusedProfessionalId == userId ? null : userId;
+    }
+
+    private int GetProfessionalCount(string userId)
+    {
+        if (userId == "__unassigned__")
+            return DayAppointments.Count(a => string.IsNullOrWhiteSpace(a.ProfessionalId));
+
+        return DayAppointments.Count(a => a.ProfessionalId == userId);
+    }
+
+    private List<AppointmentDto> GetAppointmentsForColumn(string userId)
+    {
+        if (userId == "__unassigned__")
+            return DayAppointments.Where(a => string.IsNullOrWhiteSpace(a.ProfessionalId)).ToList();
+
+        return DayAppointments.Where(a => a.ProfessionalId == userId).ToList();
+    }
+
+    private int GetTopPx(DateTime start)
+    {
+        var minutesFromStart = (start.Hour - StartHour) * 60 + start.Minute;
+        return Math.Max(0, (int)Math.Round(minutesFromStart * (HourHeightPx / 60.0)));
+    }
+
+    private int GetHeightPx(DateTime start, DateTime end)
+    {
+        var durationMin = Math.Max(30, (end - start).TotalMinutes);
+        return Math.Max(42, (int)Math.Round(durationMin * (HourHeightPx / 60.0)) - 4);
+    }
+
+    private void SelectAppointment(AppointmentDto appt)
+    {
+        selectedAppointment = appt;
+    }
+
+    private async Task HandleEmptySlotClick(string userId, int hour)
+    {
+        var profId = userId == "__unassigned__" ? null : userId;
+        await OnDeskSlotClick.InvokeAsync((CurrentDate.Date.AddHours(hour), profId));
+    }
+
+    private static string GetInitials(string name)
+    {
+        var parts = (name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return "?";
+        if (parts.Length == 1) return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant();
+        return $"{parts[0][0]}{parts[^1][0]}".ToUpperInvariant();
+    }
+
+    private static string GetFirstName(string name)
+    {
+        var parts = (name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 0 ? parts[0] : name ?? "";
+    }
+
+    private static string GetColumnSoftBg(string hex)
+    {
+        return string.IsNullOrWhiteSpace(hex) ? "#F8FAFC" : $"{hex}0D"; // ~5% opacidade
+    }
+
+    private static string GetStatusShortLabel(AppointmentStatus status) => status switch
+    {
+        AppointmentStatus.Scheduled => "Agend.",
+        AppointmentStatus.AwaitingConfirmation => "Aguard.",
+        AppointmentStatus.Confirmed => "Confirm.",
+        AppointmentStatus.Completed => "Concl.",
+        AppointmentStatus.Absent => "Falta",
+        AppointmentStatus.Incomplete => "Incomp.",
+        AppointmentStatus.Rescheduled => "Reag.",
+        _ => "Cancel."
+    };
+
+    private static string GetStatusLabel(AppointmentStatus status) => status switch
+    {
+        AppointmentStatus.Scheduled => "Agendado",
+        AppointmentStatus.AwaitingConfirmation => "Aguardando Confirmação",
+        AppointmentStatus.Confirmed => "Confirmado",
+        AppointmentStatus.Completed => "Concluído",
+        AppointmentStatus.Absent => "Falta (No-Show)",
+        AppointmentStatus.Incomplete => "Não Concluído",
+        AppointmentStatus.Rescheduled => "Reagendado",
+        _ => "Cancelado"
+    };
+
+    private static string GetStatusBadgeClass(AppointmentStatus status) => status switch
+    {
+        AppointmentStatus.Confirmed => "bg-emerald-100 text-emerald-800",
+        AppointmentStatus.Completed => "bg-teal-100 text-teal-800",
+        AppointmentStatus.AwaitingConfirmation => "bg-amber-100 text-amber-800",
+        AppointmentStatus.Absent => "bg-rose-100 text-rose-800",
+        AppointmentStatus.Incomplete => "bg-orange-100 text-orange-800",
+        AppointmentStatus.Rescheduled => "bg-cyan-100 text-cyan-800",
+        _ => "bg-blue-100 text-blue-800"
+    };
+}

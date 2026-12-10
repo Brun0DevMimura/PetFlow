@@ -1,0 +1,405 @@
+@using PetFlow.Shared.DTOs.SaaS
+
+@if (IsLoading && Overview == null)
+{
+    <div class="flex justify-center py-16">
+        <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600"></div>
+    </div>
+}
+else
+{
+    <div class="space-y-6">
+        @* Painel de KPIs Executivos do SaaS *@
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4">
+            @* MRR *@
+            <div class="bg-gradient-to-br from-indigo-900 to-indigo-950 text-white rounded-3xl p-4 sm:p-5 border border-indigo-800/60 shadow-xs relative overflow-hidden">
+                <div class="absolute -right-4 -bottom-4 w-20 h-20 bg-indigo-500/10 rounded-full blur-xl"></div>
+                <span class="text-[10px] sm:text-xs font-bold text-indigo-300 uppercase tracking-wider block">Receita Mensal (MRR)</span>
+                <div class="text-xl sm:text-2xl font-black text-white mt-1">
+                    @(Overview?.MonthlyRecurringRevenue.ToString("C") ?? "R$ 0,00")
+                </div>
+                <div class="text-[11px] text-indigo-300/80 mt-1 flex items-center gap-1 font-mono">
+                    <span>ARR:</span>
+                    <span class="font-bold text-white">@(Overview?.AnnualRecurringRevenue.ToString("C") ?? "R$ 0,00")</span>
+                </div>
+            </div>
+
+            @* Ticket Médio *@
+            <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-100 shadow-xs">
+                <span class="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider block">Ticket Médio / Estúdio</span>
+                <div class="text-xl sm:text-2xl font-black text-slate-800 mt-1">
+                    @(Overview?.AverageTicket.ToString("C") ?? "R$ 0,00")
+                </div>
+                <div class="text-[11px] text-slate-400 mt-1">
+                    Base: @(Overview?.ActiveStudios ?? 0) ativos
+                </div>
+            </div>
+
+            @* Radar de Abandono (ADM-06) *@
+            <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-100 shadow-xs cursor-pointer hover:border-rose-200 transition-all" @onclick='() => _saasFilter = "churn"'>
+                <span class="text-[10px] sm:text-xs font-bold text-rose-500 uppercase tracking-wider flex items-center justify-between">
+                    <span>Risco de Abandono</span>
+                    <span class="w-2 h-2 rounded-full @((Overview?.ChurnRiskCount ?? 0) > 0 ? "bg-rose-500 animate-ping" : "bg-emerald-500")"></span>
+                </span>
+                <div class="text-xl sm:text-2xl font-black @((Overview?.ChurnRiskCount ?? 0) > 0 ? "text-rose-600" : "text-slate-800") mt-1">
+                    @(Overview?.ChurnRiskCount ?? 0)
+                </div>
+                <div class="text-[11px] text-slate-400 mt-1 truncate">
+                    Sem agenda recente (7d)
+                </div>
+            </div>
+
+            @* Oportunidades de Plano (ADM-12) *@
+            <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-100 shadow-xs cursor-pointer hover:border-purple-200 transition-all" @onclick='() => _saasFilter = "upsell"'>
+                <span class="text-[10px] sm:text-xs font-bold text-purple-600 uppercase tracking-wider flex items-center justify-between">
+                    <span>Oportunidade de Plano</span>
+                    <span class="w-2 h-2 rounded-full @((Overview?.UpsellOpportunityCount ?? 0) > 0 ? "bg-purple-500 animate-pulse" : "bg-slate-300")"></span>
+                </span>
+                <div class="text-xl sm:text-2xl font-black @((Overview?.UpsellOpportunityCount ?? 0) > 0 ? "text-purple-600" : "text-slate-800") mt-1">
+                    @(Overview?.UpsellOpportunityCount ?? 0)
+                </div>
+                <div class="text-[11px] text-slate-400 mt-1 truncate">
+                    Limite de usuários ≥ 80%
+                </div>
+            </div>
+
+            @* Ativação de Estúdios *@
+            <div class="col-span-2 lg:col-span-1 bg-white rounded-3xl p-4 sm:p-5 border border-slate-100 shadow-xs">
+                <span class="text-[10px] sm:text-xs font-bold text-emerald-600 uppercase tracking-wider block">Taxa de Ativação</span>
+                <div class="text-xl sm:text-2xl font-black text-emerald-600 mt-1">
+                    @(Overview?.OnboardingFunnel.OnboardingRatePercentage ?? 0)%
+                </div>
+                <div class="text-[11px] text-slate-400 mt-1 truncate">
+                    @(Overview?.OnboardingFunnel.FullyOnboarded ?? 0) de @(Overview?.OnboardingFunnel.TotalStudios ?? 0) ativados
+                </div>
+            </div>
+        </div>
+
+        @* Barra de Ações, Filtros Rápidos & Exportação CSV (ADM-13) *@
+        <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-100 shadow-xs space-y-4">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                @* Busca Instantânea *@
+                <div class="relative w-full sm:w-80">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <input type="text" @bind="_saasSearch" @bind:event="oninput" placeholder="Buscar estúdio, documento ou plano..." class="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-9 py-2 text-xs sm:text-sm focus:ring-2 focus:ring-indigo-500 outline-none" />
+                    @if (!string.IsNullOrEmpty(_saasSearch))
+                    {
+                        <button @onclick='() => _saasSearch = ""' class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs">✕</button>
+                    }
+                </div>
+
+                @* Botão Exportar CSV (ADM-13) *@
+                <button @onclick="OnExportCsv" disabled="@IsExportingCsv" class="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold rounded-2xl text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-50">
+                    @if (IsExportingCsv)
+                    {
+                        <div class="animate-spin rounded-full h-4 w-4 border-2 border-white/20 border-t-white"></div>
+                        <span>Gerando CSV...</span>
+                    }
+                    else
+                    {
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        <span>Exportar Relatório CSV</span>
+                    }
+                </button>
+            </div>
+
+            @* Chips Táteis de Filtro *@
+            <div class="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs">
+                <button @onclick='() => _saasFilter = "all"' class='px-3 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer @(_saasFilter == "all" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200")'>
+                    Todos (@(Studios?.Count ?? 0))
+                </button>
+                <button @onclick='() => _saasFilter = "churn"' class='px-3 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer @(_saasFilter == "churn" ? "bg-rose-600 text-white" : "bg-rose-50 text-rose-700 hover:bg-rose-100")'>
+                    🚨 Risco de Churn (@(Studios?.Count(s => s.HealthStatus == "Risco de Churn") ?? 0))
+                </button>
+                <button @onclick='() => _saasFilter = "upsell"' class='px-3 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer @(_saasFilter == "upsell" ? "bg-purple-600 text-white" : "bg-purple-50 text-purple-700 hover:bg-purple-100")'>
+                    🚀 Oportunidade de Upsell (@(Studios?.Count(s => s.IsQuotaNearOrFull) ?? 0))
+                </button>
+                <button @onclick='() => _saasFilter = "overdue"' class='px-3 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer @(_saasFilter == "overdue" ? "bg-amber-600 text-white" : "bg-amber-50 text-amber-800 hover:bg-amber-100")'>
+                    💳 Carência / Vencidos (@(Studios?.Count(s => s.IsInGracePeriod || s.IsPaywallBlocked) ?? 0))
+                </button>
+                <button @onclick='() => _saasFilter = "quarantine"' class='px-3 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer @(_saasFilter == "quarantine" ? "bg-slate-700 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200")'>
+                    🔒 Quarentena (@(Studios?.Count(s => s.IsInQuarantine) ?? 0))
+                </button>
+            </div>
+        </div>
+
+        @* Listagem de Estúdios SaaS (Desktop Table + Mobile Cards) *@
+        @{
+            var filteredSaaS = GetFilteredSaaSStudios();
+        }
+
+        @if (!filteredSaaS.Any())
+        {
+            <div class="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-100">
+                Nenhum estúdio encontrado com o filtro aplicado.
+            </div>
+        }
+        else
+        {
+            @* Visualização em Tabela (Desktop >= 768px) *@
+            <div class="hidden md:block bg-white rounded-3xl shadow-xs border border-slate-100 overflow-hidden">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50/75 border-b border-slate-100 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                            <th class="p-4">Estúdio / Contato</th>
+                            <th class="p-4">Plano & Preço</th>
+                            <th class="p-4">Cota de Usuários (Upsell)</th>
+                            <th class="p-4">Adoção de Módulos</th>
+                            <th class="p-4">Saúde da Conta</th>
+                            <th class="p-4 text-right">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-xs">
+                        @foreach (var studio in filteredSaaS)
+                        {
+                            <tr class="hover:bg-slate-50/50 transition-colors">
+                                <td class="p-4">
+                                    <div class="font-bold text-slate-800 text-sm">@studio.TenantName</div>
+                                    <div class="text-slate-400 text-[11px] flex items-center gap-2 mt-0.5">
+                                        <span>@(studio.Document ?? "Sem doc")</span>
+                                        @if (!string.IsNullOrEmpty(studio.Phone))
+                                        {
+                                            <span>•</span>
+                                            <span class="text-indigo-600">@studio.Phone</span>
+                                        }
+                                    </div>
+                                </td>
+
+                                <td class="p-4">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="px-2.5 py-0.5 rounded-full font-bold text-[10px] @GetPlanBadgeStyles(studio.SubscriptionPlan)">
+                                            @studio.SubscriptionPlan
+                                        </span>
+                                        <span class="font-extrabold text-slate-700">R$ @studio.EffectivePrice.ToString("F2")<span class="text-[10px] text-slate-400 font-normal">/m</span></span>
+                                    </div>
+                                    <div class="text-[11px] mt-1">
+                                        @if (studio.IsInGracePeriod)
+                                        {
+                                            <span class="text-amber-600 font-bold flex items-center gap-1">
+                                                <span>⚠️ Carência: @studio.GraceDaysRemaining d restantes</span>
+                                            </span>
+                                        }
+                                        else if (studio.IsPaywallBlocked)
+                                        {
+                                            <span class="text-rose-600 font-bold">🚫 Bloqueado (Paywall)</span>
+                                        }
+                                        else if (studio.SubscriptionDueDate.HasValue)
+                                        {
+                                            <span class="text-slate-400">Vence: @studio.SubscriptionDueDate.Value.ToString("dd/MM/yy")</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-slate-400">Sem vencimento</span>
+                                        }
+                                    </div>
+                                </td>
+
+                                <td class="p-4 min-w-[160px]">
+                                    <div class="flex justify-between items-center text-[11px] mb-1">
+                                        <span class="font-bold text-slate-700">@studio.CurrentUsersCount / @studio.MaxUsers users</span>
+                                        <span class="font-mono text-slate-400">@studio.QuotaUsagePercentage%</span>
+                                    </div>
+                                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                        <div class="h-full rounded-full transition-all @(studio.IsQuotaNearOrFull ? "bg-purple-600" : "bg-indigo-500")" style="width: @(Math.Min(100, studio.QuotaUsagePercentage))%"></div>
+                                    </div>
+                                    @if (studio.IsQuotaNearOrFull)
+                                    {
+                                        <div class="mt-1 flex items-center gap-1">
+                                            <span class="px-1.5 py-0.5 bg-purple-100 text-purple-700 rounded-md text-[9px] font-black uppercase tracking-wider">
+                                                Cota Cheia
+                                            </span>
+                                            <button @onclick="() => OnWhatsAppUpsell.InvokeAsync(studio)" class="text-[10px] text-purple-600 hover:text-purple-800 font-bold underline cursor-pointer">
+                                                Oferecer Upgrade
+                                            </button>
+                                        </div>
+                                    }
+                                </td>
+
+                                <td class="p-4">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class='px-2 py-0.5 rounded-lg text-[10px] font-bold @(studio.HasAgenda ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-400")' title="Agenda de Horários">
+                                            📅 Agenda
+                                        </span>
+                                        <span class='px-2 py-0.5 rounded-lg text-[10px] font-bold @(studio.HasFinancial ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-400")' title="Financeiro & Mensalidades">
+                                            💰 Fin
+                                        </span>
+                                        <span class='px-2 py-0.5 rounded-lg text-[10px] font-bold @(studio.HasAnamnese ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-400")' title="Ficha de Anamnese">
+                                            📋 Anam
+                                        </span>
+                                        <span class='px-2 py-0.5 rounded-lg text-[10px] font-bold @(studio.HasEvolution ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-400")' title="Evolução Clínica de Pacientes">
+                                            📈 Evol
+                                        </span>
+                                    </div>
+                                    <div class="text-[10px] text-slate-400 mt-1">
+                                        @studio.TotalAppointmentsCount agendamentos • @studio.TotalPatientsCount alunos
+                                    </div>
+                                </td>
+
+                                <td class="p-4">
+                                    <span class='px-2.5 py-1 rounded-full text-[10px] font-bold @GetHealthStatusStyles(studio.HealthStatus)'>
+                                        @studio.HealthStatus
+                                    </span>
+                                    <div class="text-[10px] text-slate-400 mt-1">
+                                        @studio.RecentAppointmentsCount7Days agendamentos (7d)
+                                    </div>
+                                </td>
+
+                                <td class="p-4 text-right">
+                                    <div class="flex items-center justify-end gap-1.5">
+                                        <button @onclick="() => OnEditBilling.InvokeAsync(studio)" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl text-xs transition-colors cursor-pointer" title="Ajustar Plano e Faturamento">
+                                            Ajustar Plano
+                                        </button>
+                                        @if (!string.IsNullOrEmpty(studio.Phone))
+                                        {
+                                            <button @onclick="() => OnWhatsAppBillingAlert.InvokeAsync(studio)" class="p-2 text-emerald-600 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer" title="Cobrar / Chamar no WhatsApp">
+                                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @* Visualização Mobile em Cards Táteis (ADM-14) *@
+            <div class="block md:hidden space-y-3">
+                @foreach (var studio in filteredSaaS)
+                {
+                    <div class="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs space-y-3.5">
+                        <div class="flex justify-between items-start gap-2">
+                            <div>
+                                <h3 class="font-bold text-slate-800 text-sm">@studio.TenantName</h3>
+                                <p class="text-[11px] text-slate-400">@(studio.Document ?? "Sem doc") • @(studio.Phone ?? "Sem telefone")</p>
+                            </div>
+                            <span class='px-2.5 py-0.5 rounded-full text-[10px] font-bold @GetHealthStatusStyles(studio.HealthStatus)'>
+                                @studio.HealthStatus
+                            </span>
+                        </div>
+
+                        <div class="flex items-center justify-between text-xs bg-slate-50 p-3 rounded-2xl">
+                            <div>
+                                <span class="text-slate-400 block text-[10px] uppercase font-bold">Plano & Preço</span>
+                                <span class="font-extrabold text-slate-800">@studio.SubscriptionPlan — R$ @studio.EffectivePrice.ToString("F2")/m</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-slate-400 block text-[10px] uppercase font-bold">Vencimento</span>
+                                <span class="font-bold text-slate-700">@(studio.SubscriptionDueDate?.ToString("dd/MM/yyyy") ?? "Sem data")</span>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-[11px] text-slate-600 font-semibold mb-1">
+                                <span>Cota: @studio.CurrentUsersCount / @studio.MaxUsers usuários</span>
+                                <span>@studio.QuotaUsagePercentage%</span>
+                            </div>
+                            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="h-full rounded-full @(studio.IsQuotaNearOrFull ? "bg-purple-600" : "bg-indigo-500")" style="width: @(Math.Min(100, studio.QuotaUsagePercentage))%"></div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-1.5 pt-1">
+                            <span class='px-2 py-0.5 rounded-lg text-[10px] font-bold @(studio.HasAgenda ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-400")'>
+                                📅 Agenda
+                            </span>
+                            <span class='px-2 py-0.5 rounded-lg text-[10px] font-bold @(studio.HasFinancial ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-400")'>
+                                💰 Fin
+                            </span>
+                            <span class='px-2 py-0.5 rounded-lg text-[10px] font-bold @(studio.HasAnamnese ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-400")'>
+                                📋 Anam
+                            </span>
+                            <span class='px-2 py-0.5 rounded-lg text-[10px] font-bold @(studio.HasEvolution ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-400")'>
+                                📈 Evol
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                            <button @onclick="() => OnEditBilling.InvokeAsync(studio)" class="w-full py-2.5 bg-indigo-50 text-indigo-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                Ajustar Plano
+                            </button>
+                            @if (studio.IsQuotaNearOrFull)
+                            {
+                                <button @onclick="() => OnWhatsAppUpsell.InvokeAsync(studio)" class="w-full py-2.5 bg-purple-600 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-2xs">
+                                    🚀 Oferecer Upsell
+                                </button>
+                            }
+                            else
+                            {
+                                <button @onclick="() => OnWhatsAppBillingAlert.InvokeAsync(studio)" class="w-full py-2.5 bg-emerald-600 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-2xs">
+                                    💬 WhatsApp
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public SaaSOverviewDto? Overview { get; set; }
+    [Parameter] public List<StudioSaaSDetailDto>? Studios { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+    [Parameter] public bool IsExportingCsv { get; set; }
+    [Parameter] public EventCallback OnExportCsv { get; set; }
+    [Parameter] public EventCallback<StudioSaaSDetailDto> OnEditBilling { get; set; }
+    [Parameter] public EventCallback<StudioSaaSDetailDto> OnWhatsAppUpsell { get; set; }
+    [Parameter] public EventCallback<StudioSaaSDetailDto> OnWhatsAppBillingAlert { get; set; }
+
+    private string _saasSearch = string.Empty;
+    private string _saasFilter = "all";
+
+    private IEnumerable<StudioSaaSDetailDto> GetFilteredSaaSStudios()
+    {
+        if (Studios == null) return Enumerable.Empty<StudioSaaSDetailDto>();
+
+        var query = Studios.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(_saasSearch))
+        {
+            var search = _saasSearch.Trim().ToLowerInvariant();
+            query = query.Where(s =>
+                (s.TenantName?.ToLowerInvariant().Contains(search) ?? false) ||
+                (s.Document?.ToLowerInvariant().Contains(search) ?? false) ||
+                (s.Phone?.ToLowerInvariant().Contains(search) ?? false) ||
+                (s.SubscriptionPlan?.ToLowerInvariant().Contains(search) ?? false));
+        }
+
+        return _saasFilter switch
+        {
+            "churn" => query.Where(s => s.HealthStatus == "Risco de Churn"),
+            "upsell" => query.Where(s => s.IsQuotaNearOrFull),
+            "overdue" => query.Where(s => s.IsInGracePeriod || s.IsPaywallBlocked),
+            "quarantine" => query.Where(s => s.IsInQuarantine),
+            _ => query
+        };
+    }
+
+    private static string GetPlanBadgeStyles(string? plan) => plan?.ToLowerInvariant() switch
+    {
+        "starter" or "basic" => "bg-blue-100 text-blue-700",
+        "pro" or "professional" => "bg-purple-100 text-purple-700",
+        "enterprise" => "bg-emerald-100 text-emerald-800",
+        "trial" => "bg-cyan-100 text-cyan-800",
+        _ => "bg-slate-100 text-slate-700"
+    };
+
+    private static string GetHealthStatusStyles(string? status) => status switch
+    {
+        "Saudável" => "bg-emerald-100 text-emerald-800",
+        "Atenção" => "bg-amber-100 text-amber-800",
+        "Risco de Churn" => "bg-rose-100 text-rose-700 animate-pulse",
+        "Carência" => "bg-orange-100 text-orange-800 animate-pulse",
+        "Bloqueado" => "bg-rose-900 text-white",
+        "Quarentena" => "bg-slate-800 text-white",
+        _ => "bg-slate-100 text-slate-600"
+    };
+}
+

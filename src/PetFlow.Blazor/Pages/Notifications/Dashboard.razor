@@ -1,0 +1,365 @@
+@page "/notifications-dashboard"
+@using Microsoft.AspNetCore.Authorization
+@using PetFlow.Shared.DTOs.Notifications
+@using PetFlow.Shared.DTOs.Appointments
+@using PetFlow.Domain.Entities
+@using PetFlow.Blazor.Services
+@using System.Net.Http.Json
+@attribute [Authorize]
+@inject IAppNotificationsClientService NotifService
+@inject IAppointmentService AppointmentService
+@inject HttpClient Http
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Central de Notificações</PageTitle>
+
+<div class="min-h-screen bg-slate-50 p-3 sm:p-6 pb-24 md:pb-8 max-w-7xl 2xl:max-w-[1600px] mx-auto space-y-5">
+    <!-- Cabeçalho & Abas Fixas -->
+    <div class="sticky top-[54px] sm:top-[60px] z-20 -mx-3 px-3 sm:mx-0 sm:px-4 py-3 rounded-2xl backdrop-blur-md border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+         style="background: color-mix(in srgb, var(--sf-surface) 94%, transparent); border-color: var(--sf-border);">
+        <div>
+            <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">🔔 Central de Notificações Inteligentes</h1>
+            <p class="text-xs text-slate-500">Alertas acionáveis em tempo real no aplicativo (sem envio de e-mails operacionais).</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+            <button type="button" @onclick='() => activeTab = "feed"'
+                    class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer @(activeTab == "feed" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600")">
+                ⚡ Alertas Agora (@smartFeed.Count)
+            </button>
+            <button type="button" @onclick='() => activeTab = "prefs"'
+                    class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer @(activeTab == "prefs" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600")">
+                ⚙️ Preferências (8)
+            </button>
+            <button type="button" @onclick='() => activeTab = "history"'
+                    class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer @(activeTab == "history" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600")">
+                📜 Histórico
+            </button>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="flex justify-center py-16">
+            <div class="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+        </div>
+    }
+    else if (activeTab == "feed")
+    {
+        <div class="space-y-3">
+            @if (!smartFeed.Any())
+            {
+                <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+                    <div class="text-3xl">✅</div>
+                    <h3 class="text-sm font-bold text-slate-800">Tudo em dia por aqui!</h3>
+                    <p class="text-xs text-slate-500">Nenhum alerta pendente para as notificações que você habilitou.</p>
+                </div>
+            }
+            else
+            {
+                @foreach (var item in smartFeed)
+                {
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="space-y-1 min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                @if (!string.IsNullOrWhiteSpace(item.Badge))
+                                {
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">@item.Badge</span>
+                                }
+                                <h3 class="text-sm font-bold text-slate-900">@item.Title</h3>
+                            </div>
+                            <p class="text-xs text-slate-600">@item.Message</p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                            @if (item.Type == "NextAppointment" && item.AppointmentId.HasValue)
+                            {
+                                <button type="button" @onclick="() => QuickUpdateAppointmentStatusAsync(item.AppointmentId.Value, AppointmentStatus.Confirmed)"
+                                        class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                                    ✓ Confirmar Presença
+                                </button>
+                                <button type="button" @onclick="() => QuickUpdateAppointmentStatusAsync(item.AppointmentId.Value, AppointmentStatus.Absent)"
+                                        class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
+                                    ✕ Falta
+                                </button>
+                            }
+
+                            @if (!string.IsNullOrWhiteSpace(item.WhatsAppUrl))
+                            {
+                                <a href="@item.WhatsAppUrl" target="_blank"
+                                   class="px-3 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1fba59] text-white text-xs font-bold">
+                                    💬 WhatsApp
+                                </a>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(item.WazeUrl))
+                            {
+                                <a href="@item.WazeUrl" target="_blank"
+                                   class="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold">
+                                    🚗 Waze
+                                </a>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(item.GoogleMapsUrl))
+                            {
+                                <a href="@item.GoogleMapsUrl" target="_blank"
+                                   class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+                                    📍 Maps
+                                </a>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(item.ActionUrl))
+                            {
+                                <button type="button" @onclick="() => NavigationManager.NavigateTo(item.ActionUrl)"
+                                        class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer">
+                                    Abrir ↗
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+    }
+    else if (activeTab == "prefs")
+    {
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <div>
+                <h2 class="text-base font-bold text-slate-900">Escolha quais notificações deseja receber</h2>
+                <p class="text-xs text-slate-500">Todas as notificações funcionam diretamente no aplicativo/PWA sem envio de e-mails operacionais.</p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                    <input type="checkbox" @bind="prefs.NextAppointmentEnabled" class="mt-0.5 rounded text-blue-600" />
+                    <div>
+                        <div class="font-bold text-slate-900">📅 Próximo Atendimento</div>
+                        <div class="text-slate-500">Exibe o próximo paciente com botões rápidos de Confirmar Presença, Falta e WhatsApp.</div>
+                    </div>
+                </label>
+
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                    <input type="checkbox" @bind="prefs.BirthdayEnabled" class="mt-0.5 rounded text-blue-600" />
+                    <div>
+                        <div class="font-bold text-slate-900">🎂 Aniversariantes do Dia</div>
+                        <div class="text-slate-500">Alerta diário com atalho para enviar parabéns pelo WhatsApp.</div>
+                    </div>
+                </label>
+
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                    <input type="checkbox" @bind="prefs.PaymentOverdueEnabled" class="mt-0.5 rounded text-blue-600" />
+                    <div>
+                        <div class="font-bold text-slate-900">💰 Pagamento Pendente ou Atrasado</div>
+                        <div class="text-slate-500">Avisa sobre parcelas vencendo hoje ou em atraso (apenas perfis com acesso financeiro).</div>
+                    </div>
+                </label>
+
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                    <input type="checkbox" @bind="prefs.PlanRenewalEnabled" class="mt-0.5 rounded text-blue-600" />
+                    <div>
+                        <div class="font-bold text-slate-900">🔄 Renovação de Plano</div>
+                        <div class="text-slate-500">Alerta quando restam 2 ou menos sessões ou faltam até 5 dias para o plano vencer.</div>
+                    </div>
+                </label>
+
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                    <input type="checkbox" @bind="prefs.PendingEvolutionEnabled" class="mt-0.5 rounded text-blue-600" />
+                    <div>
+                        <div class="font-bold text-slate-900">📝 Evolução Clínica Pendente</div>
+                        <div class="text-slate-500">Lembra quando uma aula concluída há mais de 2 horas ainda não teve evolução registrada.</div>
+                    </div>
+                </label>
+
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                    <input type="checkbox" @bind="prefs.HomeCareDepartureEnabled" class="mt-0.5 rounded text-blue-600" />
+                    <div>
+                        <div class="font-bold text-slate-900">🚗 Saída para Home Care</div>
+                        <div class="text-slate-500">Alerta próximo ao atendimento domiciliar com atalho 1-clique para Waze e Google Maps.</div>
+                    </div>
+                </label>
+
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                    <input type="checkbox" @bind="prefs.ChurnRiskEnabled" class="mt-0.5 rounded text-blue-600" />
+                    <div>
+                        <div class="font-bold text-slate-900">⚠️ Risco de Abandono (Inativos)</div>
+                        <div class="text-slate-500">Sinaliza pacientes ativos que ficaram mais de 14 dias sem próximo agendamento.</div>
+                    </div>
+                </label>
+
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                    <input type="checkbox" @bind="prefs.PendingContractEnabled" class="mt-0.5 rounded text-blue-600" />
+                    <div>
+                        <div class="font-bold text-slate-900">📄 Contrato Aguardando Assinatura</div>
+                        <div class="text-slate-500">Avisa quando um contrato enviado há mais de 48 horas ainda não foi assinado.</div>
+                    </div>
+                </label>
+            </div>
+
+            <div class="flex justify-end pt-2">
+                <button type="button" @onclick="SavePreferencesAsync" disabled="@isSavingPrefs"
+                        class="sf-btn-primary px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50">
+                    @(isSavingPrefs ? "Salvando..." : "Salvar Preferências")
+                </button>
+            </div>
+        </div>
+    }
+    else if (metrics != null)
+    {
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <span class="text-xs font-semibold text-slate-500">Total Registradas</span>
+                <div class="text-2xl font-bold text-slate-900 mt-1">@metrics.TotalSent</div>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <span class="text-xs font-semibold text-slate-500">Lidas / Entregues</span>
+                <div class="text-2xl font-bold text-emerald-700 mt-1">@metrics.TotalReadOrDelivered</div>
+                <span class="text-[11px] text-emerald-600 font-semibold">@metrics.ReadRatePercent% de leitura</span>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <span class="text-xs font-semibold text-slate-500">Alertas no App</span>
+                <div class="text-2xl font-bold text-indigo-700 mt-1">@(metrics.InAppCount + metrics.WebPushCount)</div>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <span class="text-xs font-semibold text-slate-500">Aniversários</span>
+                <div class="text-2xl font-bold text-purple-700 mt-1">@metrics.BirthdayNotificationsCount</div>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                <span class="font-bold text-sm text-slate-800">Histórico Recente (@metrics.RecentItems.Count)</span>
+                <AuthorizeView Roles="Admin,SuperAdmin">
+                    <Authorized>
+                        <button @onclick="RunBirthdaysNowAsync" disabled="@isRunningBirthdays"
+                                class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50">
+                            @(isRunningBirthdays ? "Verificando..." : "🎂 Verificar Aniversariantes")
+                        </button>
+                    </Authorized>
+                </AuthorizeView>
+            </div>
+            @if (metrics.RecentItems.Count == 0)
+            {
+                <div class="p-10 text-center text-sm text-slate-500">Nenhuma notificação registrada neste período.</div>
+            }
+            else
+            {
+                <div class="divide-y divide-slate-100">
+                    @foreach (var item in metrics.RecentItems.Where(i => i.Channel != "Email"))
+                    {
+                        <div class="p-3.5 flex items-center justify-between gap-3 text-xs hover:bg-slate-50">
+                            <div class="min-w-0">
+                                <div class="font-bold text-slate-900">@item.Title</div>
+                                <div class="text-slate-500">@item.Message</div>
+                            </div>
+                            <span class="text-[11px] font-mono text-slate-400 shrink-0">@item.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private string activeTab = "feed";
+    private bool isLoading = true;
+    private bool isSavingPrefs = false;
+    private bool isRunningBirthdays = false;
+    private int daysWindow = 30;
+    private NotificationMetricsDashboardDto? metrics;
+    private NotificationPreferenceDto prefs = new();
+    private List<SmartNotificationItemDto> smartFeed = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            var tMetrics = NotifService.GetMetricsAsync(daysWindow);
+            var tPrefs = Http.GetFromJsonAsync<NotificationPreferenceDto>("api/app-notifications/preferences");
+            var tFeed = Http.GetFromJsonAsync<List<SmartNotificationItemDto>>("api/app-notifications/smart-feed");
+            await Task.WhenAll(tMetrics, tPrefs, tFeed);
+
+            metrics = await tMetrics;
+            prefs = await tPrefs ?? new NotificationPreferenceDto();
+            smartFeed = await tFeed ?? new();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar notificações: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SavePreferencesAsync()
+    {
+        isSavingPrefs = true;
+        try
+        {
+            var resp = await Http.PutAsJsonAsync("api/app-notifications/preferences", prefs);
+            if (resp.IsSuccessStatusCode)
+            {
+                Snackbar.Add("Preferências de notificação salvas!", Severity.Success);
+                smartFeed = await Http.GetFromJsonAsync<List<SmartNotificationItemDto>>("api/app-notifications/smart-feed") ?? new();
+            }
+        }
+        finally
+        {
+            isSavingPrefs = false;
+        }
+    }
+
+    private async Task QuickUpdateAppointmentStatusAsync(Guid appointmentId, AppointmentStatus newStatus)
+    {
+        try
+        {
+            var appt = await AppointmentService.GetByIdAsync(appointmentId);
+            if (appt == null) return;
+
+            await AppointmentService.UpdateAsync(new UpdateAppointmentDto
+            {
+                Id = appt.Id,
+                PatientId = appt.PatientId,
+                ProfessionalId = appt.ProfessionalId,
+                Start = appt.Start,
+                End = appt.End,
+                Status = newStatus,
+                Notes = appt.Notes,
+                ServiceTypeId = appt.ServiceTypeId,
+                ServicePrice = appt.ServicePrice,
+                IsHomeCare = appt.IsHomeCare,
+                HomeCareAddress = appt.HomeCareAddress,
+                HomeCareDistanceKm = appt.HomeCareDistanceKm,
+                HomeCareTravelCost = appt.HomeCareTravelCost
+            });
+
+            Snackbar.Add(newStatus == AppointmentStatus.Confirmed ? "Presença confirmada!" : "Falta registrada!", Severity.Success);
+            smartFeed = await Http.GetFromJsonAsync<List<SmartNotificationItemDto>>("api/app-notifications/smart-feed") ?? new();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao atualizar atendimento: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task RunBirthdaysNowAsync()
+    {
+        isRunningBirthdays = true;
+        try
+        {
+            var msg = await NotifService.RunBirthdaysNowAsync();
+            Snackbar.Add(msg, Severity.Info);
+            await LoadAsync();
+        }
+        finally
+        {
+            isRunningBirthdays = false;
+        }
+    }
+}

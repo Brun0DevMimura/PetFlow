@@ -1,0 +1,801 @@
+@using PetFlow.Shared.DTOs.Plans
+@using PetFlow.Shared.Utils
+@using PetFlow.Blazor.Components.UI
+@using PetFlow.Blazor.Services
+@inject IPlanService PlanService
+@inject ISnackbar Snackbar
+@inject ClientSettingsService SettingsService
+
+<div class="space-y-4">
+    @if (loading)
+    {
+        <div class="flex justify-center py-8">
+            <svg class="animate-spin h-8 w-8 text-blue-600" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+        </div>
+    }
+    else
+    {
+        <!-- Add Plan Button -->
+        <div class="flex justify-between items-center">
+            <h3 class="text-lg font-semibold text-gray-900">Planos do @SettingsService.GetPatientLabel()</h3>
+            <div class="flex items-center gap-2">
+                <button @onclick="OpenAddPlanDialog" 
+                        class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-2 shadow-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                    </svg>
+                    Adicionar Plano
+                </button>
+                <button @onclick="ReloadData" 
+                        class="p-2 text-gray-500 hover:text-blue-600 transition-colors"
+                        title="Recarregar">
+                    <svg class="w-5 h-5 @(loading ? "animate-spin" : "")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Patient Plans List -->
+        @if (patientPlans.Any())
+        {
+            <div class="space-y-3">
+                @foreach (var patientPlan in patientPlans)
+                {
+                    var expInfo = PlanExpirationHelper.Evaluate(patientPlan.EndDate, patientPlan.TotalSessions, patientPlan.UsedSessions, patientPlan.Active);
+
+                    <div class="border rounded-xl p-4 transition-all hover:shadow-md @(patientPlan.Active ? "bg-white" : "bg-gray-50/80 opacity-80") @expInfo.BorderClass">
+                        <div class="flex flex-col sm:flex-row justify-between items-start gap-3">
+                            <div class="flex-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h4 class="font-semibold text-gray-900 text-base">@patientPlan.PlanName</h4>
+                                    
+                                    <!-- Badge de Vencimento / Status -->
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold @expInfo.BadgeClass">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+                                        @expInfo.Label
+                                    </span>
+
+                                    @if (!patientPlan.Active)
+                                    {
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-200 text-gray-700">
+                                            Inativo
+                                        </span>
+                                    }
+                                </div>
+
+                                @if (!string.IsNullOrWhiteSpace(patientPlan.PlanDescription))
+                                {
+                                    <p class="text-sm text-gray-600 mt-1">@patientPlan.PlanDescription</p>
+                                }
+
+                                <div class="flex flex-wrap gap-x-6 gap-y-2 mt-3 text-sm">
+                                    <span class="text-gray-600">
+                                        <strong class="text-gray-900">Valor:</strong> @patientPlan.Price.ToString("C")
+                                    </span>
+
+                                    @if (patientPlan.TotalSessions.HasValue)
+                                    {
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-gray-600">
+                                                <strong class="text-gray-900">Sessões:</strong> @patientPlan.UsedSessions / @patientPlan.TotalSessions
+                                                <span class="text-xs text-gray-400">(@(Math.Max(0, patientPlan.TotalSessions.Value - patientPlan.UsedSessions)) restantes)</span>
+                                            </span>
+                                            <div class="w-20 bg-gray-200 rounded-full h-1.5 overflow-hidden">
+                                                <div class="h-1.5 rounded-full transition-all @(expInfo.IsExpired ? "bg-rose-500" : (expInfo.NeedsAttention ? "bg-amber-500" : "bg-blue-600"))" 
+                                                     style="width: @(GetProgress(patientPlan))%"></div>
+                                            </div>
+                                        </div>
+                                    }
+
+                                    @if (patientPlan.PaymentDay.HasValue)
+                                    {
+                                        <span class="text-gray-600">
+                                            <strong class="text-gray-900">Vencimento:</strong> Dia @patientPlan.PaymentDay
+                                        </span>
+                                    }
+
+                                    <span class="text-gray-600">
+                                        <strong class="text-gray-900">Início:</strong> @patientPlan.StartDate.ToString("dd/MM/yyyy")
+                                    </span>
+
+                                    @if (patientPlan.EndDate.HasValue)
+                                    {
+                                        <span class="text-gray-600">
+                                            <strong class="text-gray-900">Fim:</strong> @patientPlan.EndDate.Value.ToString("dd/MM/yyyy")
+                                        </span>
+                                    }
+                                </div>
+                            </div>
+
+                            <!-- Botões de Ação -->
+                            <div class="flex items-center gap-1 self-end sm:self-start">
+                                <AuthorizeView Roles="Admin,Secretary,Professional,Profissional">
+                                    <!-- Botão Renovar -->
+                                    <button @onclick="() => OpenRenewPlanDialog(patientPlan)" 
+                                            class="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1 mr-1"
+                                            title="Renovar este plano para um novo ciclo">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                                        </svg>
+                                        Renovar
+                                    </button>
+
+                                    <!-- Editar -->
+                                    <button @onclick="() => OpenEditPlanDialog(patientPlan)" 
+                                            class="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                                            title="Editar">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                        </svg>
+                                    </button>
+
+                                    <!-- Ativar / Desativar -->
+                                    <button @onclick="() => TogglePlanStatus(patientPlan)" 
+                                            class="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                            title="@(patientPlan.Active ? "Desativar" : "Ativar")">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                                        </svg>
+                                    </button>
+
+                                    <!-- Remover -->
+                                    <button @onclick="() => RemovePlan(patientPlan.Id)" 
+                                            class="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                            title="Remover">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                                        </svg>
+                                    </button>
+                                </AuthorizeView>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="text-center py-8 text-gray-500">
+                <svg class="w-12 h-12 mx-auto mb-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                </svg>
+                <p>Nenhum plano associado a este @SettingsService.GetPatientLabel().ToLower()</p>
+            </div>
+        }
+    }
+</div>
+
+<!-- Add/Edit Plan Dialog -->
+<Modal IsOpen="showAddPlanDialog" OnClose="CloseAddPlanDialog" Title="@(isEditing ? "Editar Vínculo de Plano" : "Adicionar Plano")">
+    <ChildContent>
+        <div class="space-y-4">
+            <Select TValue="Guid" Label="Plano" Value="selectedPlanId" ValueChanged="OnPlanSelected" Required="true" FullWidth="true" Placeholder="@(loadingPlans ? "Carregando planos..." : "Selecione um plano...")" Disabled="@(loadingPlans || isEditing)">
+                @if (availablePlans != null)
+                {
+                    @foreach (var plan in availablePlans)
+                    {
+                        <option value="@plan.Id">@plan.Name (@plan.Price.ToString("C"))</option>
+                    }
+                }
+            </Select>
+
+            @if (selectedPlan != null)
+            {
+                <div class="p-4 bg-gray-50 rounded-xl border border-gray-200 space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Valor da Mensalidade</label>
+                            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                                <div class="flex-1 relative">
+                                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-bold">R$</span>
+                                    <InputNumber @bind-Value="planPrice" 
+                                                 @bind-Value:after="OnPriceChanged"
+                                                 step="0.01"
+                                                 class="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-base font-bold text-gray-900 shadow-sm" />
+                                </div>
+                                <div class="flex-1 relative">
+                                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs font-medium">Desc: R$</span>
+                                    <InputNumber @bind-Value="discountValue" 
+                                                 @bind-Value:after="OnDiscountChanged"
+                                                 step="0.01"
+                                                 class="w-full pl-20 pr-3 py-2 border border-dashed border-red-200 bg-red-50/30 rounded-lg focus:ring-2 focus:ring-red-300 outline-none text-sm text-red-600 font-medium" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Total de Sessões</label>
+                            <InputNumber @bind-Value="totalSessions" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none sm:text-sm shadow-sm" placeholder="Ex: 8" />
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">
+                                Sessões já realizadas
+                                <span class="text-xs text-gray-400 font-normal">(Retroativas)</span>
+                            </label>
+                            <InputNumber @bind-Value="usedSessions" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none sm:text-sm shadow-sm" placeholder="0" />
+                        </div>
+                        
+                        @if (totalSessions.HasValue)
+                        {
+                            <div class="md:col-span-2 flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-blue-50 text-blue-800 border border-blue-100">
+                                <span>Saldo calculado restante:</span>
+                                <strong class="font-bold">@(Math.Max(0, totalSessions.Value - usedSessions)) de @totalSessions.Value sessões disponíveis</strong>
+                            </div>
+                        }
+
+                        @if (selectedPlan.Type == "Monthly")
+                        {
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Dia de Pagamento</label>
+                                <InputNumber @bind-Value="paymentDay" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none sm:text-sm shadow-sm" placeholder="1 a 28" />
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Data de Início *</label>
+                    <input type="date" 
+                           value="@startDateString" 
+                           @onchange="OnStartDateChanged"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm shadow-sm" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Data de Fim (Vigência)</label>
+                    <input type="date" 
+                           value="@endDateString" 
+                           @onchange="(e) => endDateString = e.Value?.ToString() ?? string.Empty"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm shadow-sm" />
+                </div>
+            </div>
+
+            <!-- Alerta Inteligente de Sessões Retroativas Encontradas na Agenda -->
+            @if (checkingRetroactive)
+            {
+                <div class="flex items-center gap-2 p-3 text-xs text-blue-700 bg-blue-50 rounded-lg animate-pulse">
+                    <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    Buscando agendamentos já realizados neste período...
+                </div>
+            }
+            else if (retroactiveCheck != null && retroactiveCheck.CompletedOrAbsentCount > 0 && usedSessions == 0)
+            {
+                <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs space-y-2 animate-fade-in">
+                    <div class="flex items-start gap-2">
+                        <svg class="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        <div class="flex-1">
+                            <strong class="font-semibold text-amber-900">Encontramos @retroactiveCheck.CompletedOrAbsentCount atendimento(s) já concluído(s) ou com falta na agenda</strong>
+                            <p class="text-amber-700 mt-0.5">Deseja abater essas aulas automaticamente como sessões já realizadas deste novo ciclo?</p>
+                        </div>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" @onclick="ApplyRetroactiveSessions" class="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-medium rounded-md transition-colors">
+                            Sim, debitar @retroactiveCheck.CompletedOrAbsentCount sessão(ões)
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        <div class="flex gap-3 justify-end">
+            <Button Variant="ghost" OnClick="CloseAddPlanDialog">Cancelar</Button>
+            <Button Variant="primary" OnClick="SavePlan" Disabled="isSaving">
+                @(isSaving ? "Salvando..." : (isEditing ? "Salvar Alterações" : "Adicionar"))
+            </Button>
+        </div>
+    </Footer>
+</Modal>
+
+<!-- Modal Renovar Plano -->
+<Modal IsOpen="showRenewDialog" OnClose="CloseRenewDialog" Title="Renovar Plano do Aluno">
+    <ChildContent>
+        <div class="space-y-4">
+            <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-900">
+                Você está iniciando um novo ciclo para o plano <strong>@renewingPlan?.PlanName</strong>.
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Nova Data de Início *</label>
+                    <input type="date" 
+                           value="@renewStartDateString" 
+                           @onchange="OnRenewStartDateChanged"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm shadow-sm" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Nova Data de Fim</label>
+                    <input type="date" 
+                           value="@renewEndDateString" 
+                           @onchange="(e) => renewEndDateString = e.Value?.ToString() ?? string.Empty"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm shadow-sm" />
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Valor</label>
+                    <InputNumber @bind-Value="renewPrice" step="0.01" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-bold shadow-sm" />
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Total Sessões</label>
+                    <InputNumber @bind-Value="renewTotalSessions" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" />
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Dia Pagamento</label>
+                    <InputNumber @bind-Value="renewPaymentDay" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" />
+                </div>
+            </div>
+
+            <div class="pt-2 border-t border-gray-200 space-y-3">
+                <label class="flex items-center gap-2 cursor-pointer text-xs text-gray-700 select-none">
+                    <input type="checkbox" @bind="renewDeactivatePrevious" class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500" />
+                    <span>Encerrar ciclo anterior (arquiva o plano anterior mantendo o histórico de atendimentos)</span>
+                </label>
+
+                @if (renewingPlan != null && renewingPlan.TotalSessions.HasValue && (renewingPlan.TotalSessions.Value - renewingPlan.UsedSessions) > 0)
+                {
+                    var rem = renewingPlan.TotalSessions.Value - renewingPlan.UsedSessions;
+                    <label class="flex items-center gap-2 cursor-pointer text-xs text-amber-800 bg-amber-50 p-2.5 rounded-lg border border-amber-200 select-none">
+                        <input type="checkbox" @bind="renewCarryOverSessions" class="w-4 h-4 text-amber-600 rounded border-amber-300 focus:ring-amber-500" />
+                        <span>Aproveitar as <strong>@rem sessão(ões) não utilizada(s)</strong> do ciclo anterior somando ao novo plano</span>
+                    </label>
+                }
+            </div>
+        </div>
+    </ChildContent>
+    <Footer>
+        <div class="flex gap-3 justify-end">
+            <Button Variant="ghost" OnClick="CloseRenewDialog">Cancelar</Button>
+            <Button Variant="primary" OnClick="ExecuteRenewPlan" Disabled="isSaving">
+                @(isSaving ? "Renovando..." : "Confirmar Renovação")
+            </Button>
+        </div>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter] public Guid PatientId { get; set; }
+
+    private bool loading = true;
+    private bool showAddPlanDialog = false;
+    private bool showRenewDialog = false;
+    private List<PatientPlanDto> patientPlans = new();
+    private List<PlanDto> availablePlans = new();
+    private Guid selectedPlanId = Guid.Empty;
+    private string startDateString = DateTime.Today.ToString("yyyy-MM-dd");
+    private string endDateString = "";
+    private decimal planPrice;
+    private decimal discountValue;
+    private int? totalSessions;
+    private int usedSessions = 0;
+    private int? paymentDay;
+    private bool isSaving = false;
+    private bool loadingPlans = false;
+    private bool isEditing = false;
+    private Guid editingPatientPlanId = Guid.Empty;
+    private PlanDto? selectedPlan => availablePlans.FirstOrDefault(p => p.Id == selectedPlanId);
+
+    // Retroactive check
+    private bool checkingRetroactive = false;
+    private RetroactiveSessionsCheckResultDto? retroactiveCheck;
+
+    // Renew fields
+    private PatientPlanDto? renewingPlan;
+    private string renewStartDateString = DateTime.Today.ToString("yyyy-MM-dd");
+    private string renewEndDateString = "";
+    private decimal renewPrice;
+    private int? renewTotalSessions;
+    private int? renewPaymentDay;
+    private bool renewDeactivatePrevious = true;
+    private bool renewCarryOverSessions = false;
+
+    private void OnPlanSelected(Guid id)
+    {
+        selectedPlanId = id;
+        var plan = selectedPlan;
+        if (plan != null)
+        {
+            planPrice = plan.Price;
+            discountValue = 0;
+            totalSessions = plan.DefaultSessionsCount;
+            usedSessions = 0;
+            paymentDay = 10; // Default
+
+            // Auto-preenche data de fim sugerida (+1 mês - 1 dia)
+            AutoSuggestEndDate(startDateString);
+            _ = TriggerRetroactiveCheck();
+        }
+    }
+
+    private void AutoSuggestEndDate(string startStr)
+    {
+        if (DateTime.TryParse(startStr, out var sDate))
+        {
+            // Planos mensais sugerem 1 mês de vigência
+            var suggestedEnd = sDate.AddMonths(1).AddDays(-1);
+            endDateString = suggestedEnd.ToString("yyyy-MM-dd");
+        }
+    }
+
+    private async Task OnStartDateChanged(ChangeEventArgs e)
+    {
+        startDateString = e.Value?.ToString() ?? DateTime.Today.ToString("yyyy-MM-dd");
+        AutoSuggestEndDate(startDateString);
+        await TriggerRetroactiveCheck();
+    }
+
+    private async Task TriggerRetroactiveCheck()
+    {
+        if (isEditing || PatientId == Guid.Empty) return;
+
+        if (DateTime.TryParse(startDateString, out var sDate) && sDate.Date < DateTime.Today)
+        {
+            checkingRetroactive = true;
+            try
+            {
+                DateTime? eDate = null;
+                if (!string.IsNullOrEmpty(endDateString) && DateTime.TryParse(endDateString, out var parsedE))
+                {
+                    eDate = parsedE;
+                }
+
+                retroactiveCheck = await PlanService.CheckRetroactiveSessionsAsync(PatientId, sDate, eDate);
+            }
+            catch
+            {
+                retroactiveCheck = null;
+            }
+            finally
+            {
+                checkingRetroactive = false;
+            }
+        }
+        else
+        {
+            retroactiveCheck = null;
+        }
+    }
+
+    private void ApplyRetroactiveSessions()
+    {
+        if (retroactiveCheck != null && retroactiveCheck.CompletedOrAbsentCount > 0)
+        {
+            usedSessions = retroactiveCheck.CompletedOrAbsentCount;
+            if (totalSessions.HasValue && usedSessions > totalSessions.Value)
+            {
+                usedSessions = totalSessions.Value;
+            }
+            Snackbar.Add($"Aplicado débito de {usedSessions} sessão(ões) retroativa(s).", Severity.Info);
+        }
+    }
+
+    private void OnPriceChanged()
+    {
+        if (selectedPlan != null)
+        {
+            discountValue = selectedPlan.Price - planPrice;
+        }
+    }
+
+    private void OnDiscountChanged()
+    {
+        if (selectedPlan != null)
+        {
+            planPrice = selectedPlan.Price - discountValue;
+        }
+    }
+
+    private double GetProgress(PatientPlanDto plan)
+    {
+        if (!plan.TotalSessions.HasValue || plan.TotalSessions.Value == 0) return 0;
+        var prog = (double)plan.UsedSessions / plan.TotalSessions.Value * 100;
+        return prog > 100 ? 100 : prog;
+    }
+
+    private Guid _lastPatientId;
+    private async Task ReloadData()
+    {
+        await LoadPatientPlans();
+        await LoadAvailablePlans();
+        StateHasChanged();
+    }
+    
+    protected override async Task OnParametersSetAsync()
+    {
+        if (PatientId != Guid.Empty)
+        {
+            if (PatientId != _lastPatientId)
+            {
+                _lastPatientId = PatientId;
+                await LoadPatientPlans();
+            }
+            
+            if (availablePlans == null || !availablePlans.Any())
+            {
+                await LoadAvailablePlans();
+            }
+        }
+    }
+
+    private async Task LoadPatientPlans()
+    {
+        loading = true;
+        try
+        {
+            patientPlans = await PlanService.GetPatientPlansAsync(PatientId);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar planos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadAvailablePlans()
+    {
+        loadingPlans = true;
+        try
+        {
+            availablePlans = await PlanService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar planos disponíveis: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            loadingPlans = false;
+        }
+    }
+
+    private async Task OpenAddPlanDialog()
+    {
+        isEditing = false;
+        editingPatientPlanId = Guid.Empty;
+        selectedPlanId = Guid.Empty;
+        planPrice = 0;
+        discountValue = 0;
+        totalSessions = null;
+        usedSessions = 0;
+        paymentDay = null;
+        startDateString = DateTime.Today.ToString("yyyy-MM-dd");
+        AutoSuggestEndDate(startDateString);
+        retroactiveCheck = null;
+        
+        if (availablePlans == null || !availablePlans.Any())
+        {
+            await LoadAvailablePlans();
+        }
+
+        showAddPlanDialog = true;
+    }
+
+    private async Task OpenEditPlanDialog(PatientPlanDto patientPlan)
+    {
+        isEditing = true;
+        editingPatientPlanId = patientPlan.Id;
+        selectedPlanId = patientPlan.PlanId;
+        
+        if (availablePlans == null || !availablePlans.Any())
+        {
+            await LoadAvailablePlans();
+        }
+
+        planPrice = patientPlan.Price;
+        discountValue = (selectedPlan?.Price ?? patientPlan.PlanPrice) - patientPlan.Price;
+        totalSessions = patientPlan.TotalSessions;
+        usedSessions = patientPlan.UsedSessions;
+        paymentDay = patientPlan.PaymentDay;
+        startDateString = patientPlan.StartDate.ToString("yyyy-MM-dd");
+        endDateString = patientPlan.EndDate?.ToString("yyyy-MM-dd") ?? "";
+        retroactiveCheck = null;
+
+        showAddPlanDialog = true;
+    }
+
+    private void CloseAddPlanDialog()
+    {
+        showAddPlanDialog = false;
+    }
+
+    private async Task SavePlan()
+    {
+        if (selectedPlanId == Guid.Empty)
+        {
+            Snackbar.Add("Selecione um plano", Severity.Warning);
+            return;
+        }
+
+        if (!DateTime.TryParse(startDateString, out var startDate))
+        {
+            Snackbar.Add("Data de início inválida", Severity.Warning);
+            return;
+        }
+
+        DateTime? endDate = null;
+        if (!string.IsNullOrEmpty(endDateString) && DateTime.TryParse(endDateString, out var parsedEndDate))
+        {
+            if (parsedEndDate < startDate)
+            {
+                Snackbar.Add("A data de término não pode ser anterior à data de início", Severity.Warning);
+                return;
+            }
+            endDate = parsedEndDate;
+        }
+
+        isSaving = true;
+        try
+        {
+            if (isEditing)
+            {
+                var updateDto = new UpdatePatientPlanDto
+                {
+                    Id = editingPatientPlanId,
+                    Price = planPrice,
+                    TotalSessions = totalSessions,
+                    UsedSessions = usedSessions,
+                    PaymentDay = paymentDay,
+                    StartDate = startDate,
+                    EndDate = endDate,
+                    Active = true
+                };
+                await PlanService.UpdatePatientPlanAsync(updateDto);
+                Snackbar.Add("Plano atualizado com sucesso", Severity.Success);
+            }
+            else
+            {
+                var createDto = new CreatePatientPlanDto
+                {
+                    PatientId = PatientId,
+                    PlanId = selectedPlanId,
+                    Price = planPrice,
+                    TotalSessions = totalSessions,
+                    UsedSessions = usedSessions,
+                    PaymentDay = paymentDay,
+                    StartDate = startDate,
+                    EndDate = endDate
+                };
+                await PlanService.AddPatientPlanAsync(createDto);
+                Snackbar.Add("Plano adicionado com sucesso", Severity.Success);
+            }
+            
+            await LoadPatientPlans();
+            CloseAddPlanDialog();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar plano: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task TogglePlanStatus(PatientPlanDto patientPlan)
+    {
+        try
+        {
+            await PlanService.TogglePatientPlanStatusAsync(patientPlan.Id);
+            Snackbar.Add($"Plano {(patientPlan.Active ? "desativado" : "ativado")} com sucesso", Severity.Success);
+            await LoadPatientPlans();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao alterar status do plano: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task RemovePlan(Guid patientPlanId)
+    {
+        try
+        {
+            await PlanService.RemovePatientPlanAsync(patientPlanId);
+            Snackbar.Add("Plano removido com sucesso", Severity.Success);
+            await LoadPatientPlans();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao remover plano: {ex.Message}", Severity.Error);
+        }
+    }
+
+    // Fluxo de Renovação
+    private void OpenRenewPlanDialog(PatientPlanDto plan)
+    {
+        renewingPlan = plan;
+        
+        // Data de início da renovação: dia seguinte ao término anterior ou hoje se já expirado
+        var baseDate = plan.EndDate.HasValue && plan.EndDate.Value.Date >= DateTime.Today 
+            ? plan.EndDate.Value.Date.AddDays(1) 
+            : DateTime.Today;
+
+        renewStartDateString = baseDate.ToString("yyyy-MM-dd");
+        renewEndDateString = baseDate.AddMonths(1).AddDays(-1).ToString("yyyy-MM-dd");
+        renewPrice = plan.Price;
+        renewTotalSessions = plan.TotalSessions;
+        renewPaymentDay = plan.PaymentDay;
+        renewDeactivatePrevious = true;
+        renewCarryOverSessions = false;
+
+        showRenewDialog = true;
+    }
+
+    private void OnRenewStartDateChanged(ChangeEventArgs e)
+    {
+        renewStartDateString = e.Value?.ToString() ?? DateTime.Today.ToString("yyyy-MM-dd");
+        if (DateTime.TryParse(renewStartDateString, out var sDate))
+        {
+            renewEndDateString = sDate.AddMonths(1).AddDays(-1).ToString("yyyy-MM-dd");
+        }
+    }
+
+    private void CloseRenewDialog()
+    {
+        showRenewDialog = false;
+    }
+
+    private async Task ExecuteRenewPlan()
+    {
+        if (renewingPlan == null) return;
+
+        if (!DateTime.TryParse(renewStartDateString, out var startDate))
+        {
+            Snackbar.Add("Data de início da renovação inválida", Severity.Warning);
+            return;
+        }
+
+        DateTime? endDate = null;
+        if (!string.IsNullOrEmpty(renewEndDateString) && DateTime.TryParse(renewEndDateString, out var parsedEndDate))
+        {
+            if (parsedEndDate < startDate)
+            {
+                Snackbar.Add("A data de término não pode ser anterior à data de início", Severity.Warning);
+                return;
+            }
+            endDate = parsedEndDate;
+        }
+
+        isSaving = true;
+        try
+        {
+            var dto = new RenewPatientPlanDto
+            {
+                CurrentPatientPlanId = renewingPlan.Id,
+                StartDate = startDate,
+                EndDate = endDate,
+                Price = renewPrice,
+                TotalSessions = renewTotalSessions,
+                UsedSessions = 0,
+                PaymentDay = renewPaymentDay,
+                DeactivatePreviousPlan = renewDeactivatePrevious,
+                CarryOverRemainingSessions = renewCarryOverSessions
+            };
+
+            await PlanService.RenewPatientPlanAsync(dto);
+            Snackbar.Add("Plano renovado com sucesso!", Severity.Success);
+            CloseRenewDialog();
+            await LoadPatientPlans();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao renovar plano: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

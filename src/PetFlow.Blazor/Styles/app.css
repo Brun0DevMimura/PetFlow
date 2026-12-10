@@ -1,0 +1,525 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+    --sf-bg: #EAECEF;
+    --sf-dot: rgba(17, 20, 28, 0.065);
+    --sf-surface: #FFFFFF;
+    --sf-surface-2: #F3F5F8;
+    --sf-border: rgba(17, 20, 28, 0.08);
+    --sf-ink: #11141C;
+    --sf-muted: #5E6472;
+    --sf-visor: #0E1117;
+    --sf-visor-2: #171C26;
+    --sf-visor-ink: #F5F7FA;
+    --sf-primary: #FF4D1C;
+    --sf-primary-rgb: 255, 77, 28;
+    --sf-secondary: #10B981;
+    --sf-secondary-rgb: 16, 185, 129;
+    --sf-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --sf-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+html,
+body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--sf-bg);
+    background-image: radial-gradient(var(--sf-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    color: var(--sf-ink);
+    font-feature-settings: "cv02", "cv03", "cv04", "tnum";
+    transition: background-color 320ms var(--sf-ease-out), color 260ms ease;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+    overscroll-behavior-y: none;
+}
+
+::selection {
+    background: var(--sf-primary);
+    color: #FFFFFF;
+}
+
+.tabular-nums,
+.sf-tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+h1:focus {
+    outline: none;
+}
+
+/* =========================================================================
+   MOBILE-NATIVE PLATFORM LAYER (Emil Kowalski Baseline)
+   ========================================================================= */
+html {
+    -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+[role="button"],
+summary,
+select {
+    touch-action: manipulation;
+}
+
+button,
+[role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* Impede auto-zoom do iOS Safari ao focar em inputs < 16px sem travar acessibilidade */
+@media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+}
+
+/* =========================================================================
+   ADAPTIVE KINETIC DESIGN SYSTEM (UI-12)
+   ========================================================================= */
+.sf-card,
+.mod-card {
+    position: relative;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    box-shadow:
+        0 1px 0 inset rgba(255, 255, 255, 0.60),
+        0 14px 32px -20px rgba(0, 0, 0, 0.14),
+        0 2px 6px rgba(0, 0, 0, 0.03);
+    transition:
+        background-color 300ms var(--sf-ease-out),
+        border-color 220ms ease,
+        transform 180ms var(--sf-ease-out),
+        box-shadow 220ms var(--sf-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .sf-card-interactive:hover {
+        border-color: rgba(var(--sf-primary-rgb), 0.38);
+        transform: translateY(-1.5px);
+        box-shadow:
+            0 1px 0 inset rgba(255, 255, 255, 0.65),
+            0 18px 36px -18px rgba(0, 0, 0, 0.18),
+            0 0 0 1px rgba(var(--sf-primary-rgb), 0.12);
+    }
+
+    .sf-btn-primary:hover,
+    .btn-accent:hover {
+        filter: brightness(1.06);
+    }
+
+    .sf-btn-tactile:hover,
+    .btn-tactile:hover {
+        border-color: rgba(var(--sf-primary-rgb), 0.35);
+    }
+}
+
+.sf-card-interactive:active {
+    transform: translateY(0.5px) scale(0.99);
+}
+
+.sf-visor,
+.visor-panel {
+    position: relative;
+    background: radial-gradient(120% 150% at 50% -10%, var(--sf-visor-2) 0%, var(--sf-visor) 74%);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    color: var(--sf-visor-ink);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.10),
+        0 22px 44px -20px rgba(0, 0, 0, 0.46);
+    transition: background 360ms var(--sf-ease-out);
+}
+
+.sf-btn-primary,
+.btn-accent {
+    background: var(--sf-primary);
+    color: #FFFFFF !important;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    box-shadow:
+        0 2.5px 0 rgba(0, 0, 0, 0.22),
+        0 10px 20px -8px rgba(var(--sf-primary-rgb), 0.50),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    transition: transform 110ms ease-out, box-shadow 140ms ease-out, filter 160ms ease, background-color 240ms ease;
+}
+
+.sf-btn-primary:active,
+.btn-accent:active {
+    transform: translateY(1.5px) scale(0.985);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.22), inset 0 1px 2px rgba(0, 0, 0, 0.20);
+}
+
+.sf-btn-tactile,
+.btn-tactile {
+    background: var(--sf-surface-2);
+    color: var(--sf-ink);
+    border: 1px solid var(--sf-border);
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    transition: transform 110ms ease-out, background-color 180ms ease, border-color 180ms ease;
+}
+
+.sf-btn-tactile:active,
+.btn-tactile:active {
+    transform: translateY(1.5px) scale(0.985);
+}
+
+.sf-pulse-curve {
+    stroke-dasharray: 460;
+    stroke-dashoffset: 460;
+    animation: sfRevealCurve 900ms var(--sf-ease-out) 100ms forwards;
+}
+
+@keyframes sfRevealCurve {
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+/* =========================================================================
+   HARMONIZAÇÃO UNIVERSAL DAS 8 PALETAS EM TODAS AS TELAS DO SISTEMA
+   ========================================================================= */
+/* Containers de página deixam a matriz pontilhada da atmosfera escolhida respirar */
+main > .bg-gray-50,
+main > .bg-slate-50,
+main > .min-h-screen.bg-gray-50,
+main > .min-h-screen.bg-slate-50 {
+    background-color: transparent !important;
+}
+
+/* Cards e painéis em todas as 8 paletas (Claro Arquitetônico & Dark Mode) */
+:not(.sf-visor) > .bg-white,
+main .bg-white:not(.sf-keep-white) {
+    background-color: var(--sf-surface) !important;
+}
+
+/* Sub-blocos, cabeçalhos de tabela e fundos secundários acompanham a atmosfera */
+main .bg-gray-50:not(.min-h-screen),
+main .bg-slate-50:not(.min-h-screen),
+main .bg-slate-50\/70,
+main .bg-slate-50\/90,
+main .bg-gray-100,
+main .bg-slate-100 {
+    background-color: var(--sf-surface-2) !important;
+}
+
+/* Cor primária e secundária propagadas para botões, abas, links e anéis de foco */
+.text-blue-600,
+.md\:text-blue-600,
+.text-blue-700,
+.text-indigo-600,
+.text-indigo-700,
+.text-purple-600 {
+    color: var(--sf-primary) !important;
+}
+
+.bg-blue-600,
+.bg-blue-500,
+.bg-indigo-600,
+.bg-purple-600 {
+    background-color: var(--sf-primary) !important;
+}
+
+.hover\:bg-blue-700:hover,
+.hover\:bg-indigo-700:hover,
+.hover\:bg-purple-700:hover {
+    background-color: var(--sf-primary) !important;
+    filter: brightness(0.92);
+}
+
+.border-blue-500,
+.border-blue-600,
+.border-indigo-600,
+.border-purple-500,
+.border-purple-600 {
+    border-color: var(--sf-primary) !important;
+}
+
+.bg-blue-50,
+.bg-blue-50\/40,
+.bg-blue-50\/50,
+.bg-indigo-50,
+.bg-purple-50 {
+    background-color: rgba(var(--sf-primary-rgb), 0.11) !important;
+}
+
+.focus\:ring-blue-500:focus,
+.focus\:ring-indigo-500:focus,
+.focus\:ring-purple-500:focus {
+    --tw-ring-color: rgba(var(--sf-primary-rgb), 0.35) !important;
+}
+
+.focus\:border-blue-500:focus,
+.focus\:border-indigo-500:focus,
+.focus\:border-purple-500:focus {
+    border-color: var(--sf-primary) !important;
+}
+
+.drag-over {
+    background-color: rgba(var(--sf-primary-rgb), 0.10) !important;
+    border: 2px dashed var(--sf-primary) !important;
+}
+
+/* =========================================================================
+   DARK MODE INTEGRAL (Obsidian Pro & Esmeralda Noir)
+   ========================================================================= */
+.sf-dark-mode {
+    color-scheme: dark;
+    color: var(--sf-ink);
+}
+
+.sf-dark-mode .bg-white,
+.sf-dark-mode .bg-white\/95,
+.sf-dark-mode .bg-white\/90 {
+    background-color: var(--sf-surface) !important;
+    color: var(--sf-ink);
+}
+
+.sf-dark-mode .bg-gray-50,
+.sf-dark-mode .bg-slate-50,
+.sf-dark-mode .bg-slate-50\/50,
+.sf-dark-mode .bg-slate-50\/75 {
+    background-color: var(--sf-surface-2) !important;
+}
+
+.sf-dark-mode main > .bg-gray-50,
+.sf-dark-mode main > .bg-slate-50 {
+    background-color: transparent !important;
+}
+
+.sf-dark-mode .bg-gray-900,
+.sf-dark-mode .bg-slate-900 {
+    background-color: var(--sf-primary) !important;
+    color: #FFFFFF !important;
+}
+
+.sf-dark-mode .text-gray-900,
+.sf-dark-mode .text-slate-900,
+.sf-dark-mode .text-gray-800,
+.sf-dark-mode .text-slate-800,
+.sf-dark-mode .text-blue-800,
+.sf-dark-mode .text-blue-900,
+.sf-dark-mode .text-indigo-900,
+.sf-dark-mode .text-purple-900 {
+    color: var(--sf-ink) !important;
+}
+
+.sf-dark-mode .text-gray-700,
+.sf-dark-mode .text-slate-700,
+.sf-dark-mode .text-gray-600,
+.sf-dark-mode .text-slate-600,
+.sf-dark-mode .text-gray-500,
+.sf-dark-mode .text-slate-500,
+.sf-dark-mode .text-gray-400,
+.sf-dark-mode .text-slate-400 {
+    color: var(--sf-muted) !important;
+}
+
+.sf-dark-mode .border-gray-100,
+.sf-dark-mode .border-slate-100,
+.sf-dark-mode .border-gray-200,
+.sf-dark-mode .border-slate-200,
+.sf-dark-mode .border-slate-200\/80,
+.sf-dark-mode .border-slate-200\/90,
+.sf-dark-mode .border-gray-300,
+.sf-dark-mode .border-slate-300 {
+    border-color: var(--sf-border) !important;
+}
+
+.sf-dark-mode .divide-gray-50 > :not([hidden]) ~ :not([hidden]),
+.sf-dark-mode .divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+.sf-dark-mode .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+.sf-dark-mode .divide-gray-200 > :not([hidden]) ~ :not([hidden]),
+.sf-dark-mode .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+    border-color: var(--sf-border) !important;
+}
+
+.sf-dark-mode input:not([type="color"]):not([type="checkbox"]):not([type="radio"]),
+.sf-dark-mode select,
+.sf-dark-mode textarea {
+    background-color: var(--sf-surface-2) !important;
+    color: var(--sf-ink) !important;
+    border-color: var(--sf-border) !important;
+}
+
+.sf-dark-mode .sf-visor input:not([type="color"]):not([type="checkbox"]):not([type="radio"]) {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    color: #FFFFFF !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+/* Preserva papel branco legível em recibos impressos mesmo quando a clínica usa Dark Mode */
+.sf-dark-mode .sf-paper-sheet,
+.sf-dark-mode .sf-paper-sheet .bg-white,
+.sf-dark-mode .sf-paper-sheet .bg-gray-50 {
+    background-color: #FFFFFF !important;
+    color: #11141C !important;
+}
+.sf-dark-mode .sf-paper-sheet .text-gray-900,
+.sf-dark-mode .sf-paper-sheet .text-gray-800,
+.sf-dark-mode .sf-paper-sheet .text-gray-700 {
+    color: #1F2937 !important;
+}
+.sf-dark-mode .sf-paper-sheet .text-gray-500,
+.sf-dark-mode .sf-paper-sheet .text-gray-400 {
+    color: #6B7280 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *:not(.sf-preload-bar):not(.sf-preload-sweep):not(.sf-preload-status):not(.sf-preload-card):not(.animate-spin):not(.sf-progress-indeterminate),
+    *:not(.sf-preload-bar):not(.sf-preload-sweep):not(.sf-preload-status):not(.sf-preload-card):not(.animate-spin):not(.sf-progress-indeterminate)::before,
+    *:not(.sf-preload-bar):not(.sf-preload-sweep):not(.sf-preload-status):not(.sf-preload-card):not(.animate-spin):not(.sf-progress-indeterminate)::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* TH2-03 / TH2-01: Barra de progresso indeterminada fluida para operações de IA e carregamentos */
+@keyframes sfProgressIndeterminate {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(300%);
+    }
+}
+
+.sf-progress-indeterminate {
+    width: 38%;
+    height: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, transparent, var(--sf-primary), var(--sf-secondary), transparent);
+    animation: sfProgressIndeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    will-change: transform;
+}
+
+/* TH2-05: Blindagem global contra overflow horizontal indesejado em Mobile/PWA/Desktop */
+#app,
+main {
+    max-width: 100vw;
+    overflow-x: clip;
+}
+
+.sf-table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* =========================================================================
+   BLAZOR CORE & SCROLL UTILITIES
+   ========================================================================= */
+a,
+.btn-link {
+    color: var(--sf-primary);
+}
+
+.btn-primary {
+    color: #fff;
+    background-color: var(--sf-primary);
+    border-color: var(--sf-primary);
+}
+
+.btn:focus,
+.btn:active:focus,
+.btn-link.nav-link:focus,
+.form-control:focus,
+.form-check-input:focus {
+    box-shadow: 0 0 0 0.1rem white, 0 0 0 0.22rem rgba(var(--sf-primary-rgb), 0.45);
+}
+
+.content {
+    padding-top: 1.1rem;
+}
+
+.valid.modified:not([type=checkbox]) {
+    outline: 1px solid #10B981;
+}
+
+.invalid {
+    outline: 1px solid #EF4444;
+}
+
+.validation-message {
+    color: #EF4444;
+}
+
+#blazor-error-ui {
+    color-scheme: light only;
+    background: #11141C;
+    bottom: 0;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.35);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.65rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}
+
+.blazor-error-boundary {
+    background: #b32121;
+    padding: 1rem 1.25rem;
+    border-radius: 0.75rem;
+    color: white;
+}
+
+.blazor-error-boundary::after {
+    content: "Ocorreu um erro inesperado ao renderizar este módulo.";
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(var(--sf-primary-rgb), 0.28);
+    border-radius: 10px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(var(--sf-primary-rgb), 0.50);
+}
+
+@keyframes bounce-subtle {
+    0%,
+    100% {
+        transform: translateY(-2%);
+        animation-timing-function: cubic-bezier(0.8, 0, 1, 1);
+    }
+    50% {
+        transform: translateY(0);
+        animation-timing-function: cubic-bezier(0, 0, 0.2, 1);
+    }
+}
+
+.animate-bounce-subtle {
+    animation: bounce-subtle 2s infinite;
+}
+
+.pb-safe {
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px);
+}
+
+.pt-safe {
+    padding-top: max(env(safe-area-inset-top, 0px), 8px);
+}

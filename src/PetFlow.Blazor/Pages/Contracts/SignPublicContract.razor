@@ -1,0 +1,258 @@
+@page "/contrato-publico/{Token}"
+@layout PetFlow.Blazor.Layout.FillLayout
+@using System.Net.Http.Json
+@using PetFlow.Shared.DTOs.Compliance
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<PageTitle>Assinatura de Contrato — PetFlow</PageTitle>
+
+<div class="min-h-[100dvh] bg-slate-50 py-6 px-3 sm:px-6 flex justify-center">
+    <div class="w-full max-w-2xl space-y-4">
+        @if (isLoading)
+        {
+            <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500 shadow-xs">
+                Carregando contrato...
+            </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(loadError) || contract == null)
+        {
+            <div class="bg-white rounded-2xl border border-rose-200 p-6 text-center space-y-2 shadow-xs">
+                <h1 class="text-base font-bold text-rose-700">Link de contrato indisponível</h1>
+                <p class="text-xs text-slate-600">@(loadError ?? "Contrato não encontrado ou link inválido.")</p>
+            </div>
+        }
+        else
+        {
+            <!-- Cabeçalho -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">@contract.ClinicName</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold @(contract.Status == "Signed" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : contract.Status == "Pending" ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-rose-50 text-rose-700 border border-rose-200")">
+                        @(contract.Status == "Signed" ? "Assinado" : contract.Status == "Pending" ? "Aguardando Assinatura" : contract.Status == "Expired" ? "Expirado" : "Cancelado")
+                    </span>
+                </div>
+                <h1 class="text-lg sm:text-xl font-extrabold text-slate-900">@contract.Title</h1>
+                <p class="text-xs text-slate-500">Paciente: <strong>@contract.PatientName</strong></p>
+            </div>
+
+            <!-- Texto Somente Leitura do Contrato -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-2">
+                <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Documento Somente Leitura</div>
+                <div class="max-h-[45dvh] overflow-y-auto pr-2 text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap select-text border-t border-slate-100 pt-3">
+                    @contract.Body
+                </div>
+            </div>
+
+            @if (contract.Status == "Signed")
+            {
+                <div class="bg-emerald-50 rounded-2xl border border-emerald-200 p-5 space-y-2 shadow-xs">
+                    <h2 class="text-sm font-bold text-emerald-800">Contrato assinado eletronicamente com sucesso!</h2>
+                    <p class="text-xs text-emerald-700">
+                        Assinado em <strong>@(contract.SignedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm"))</strong>.
+                    </p>
+                    @if (!string.IsNullOrWhiteSpace(contract.DocumentHashSha256))
+                    {
+                        <p class="text-[11px] font-mono text-emerald-800 break-all">SHA-256: @contract.DocumentHashSha256</p>
+                    }
+                </div>
+            }
+            else if (contract.Status == "Expired" || contract.Status == "Revoked")
+            {
+                <div class="bg-rose-50 rounded-2xl border border-rose-200 p-5 text-xs text-rose-800">
+                    @(contract.Status == "Expired"
+                        ? "Este link de assinatura expirou. Solicite um novo link diretamente à clínica."
+                        : "Este contrato foi cancelado pela clínica e não pode mais ser assinado.")
+                </div>
+            }
+            else
+            {
+                <!-- Área de Assinatura -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Nome Completo do Signatário *</label>
+                            <input @bind="signerName" placeholder="Digite seu nome completo"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-indigo-500 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">CPF *</label>
+                            <input @bind="signerCpf" placeholder="000.000.000-00"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-indigo-500 outline-none" />
+                        </div>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <label class="text-xs font-semibold text-slate-700">Assinatura (desenhe abaixo) *</label>
+                            <button type="button" @onclick="ClearSignatureAsync"
+                                    class="text-xs font-semibold text-slate-500 hover:text-rose-600 cursor-pointer">
+                                Limpar
+                            </button>
+                        </div>
+                        <div class="border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 overflow-hidden touch-none">
+                            <canvas id="publicSignatureCanvas" class="w-full h-44 block cursor-crosshair"></canvas>
+                        </div>
+                        <p class="text-[11px] text-slate-500">
+                            Dica: caso esteja no computador e tenha problemas com localização, você pode abrir este mesmo link no celular para assinar.
+                        </p>
+                    </div>
+
+                    <label class="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                        <input type="checkbox" @bind="acceptedTerms" class="mt-0.5 rounded border-slate-300 text-indigo-600" />
+                        <span>Li integralmente o contrato acima e concordo em assiná-lo eletronicamente, ciente do registro de data/hora, IP e metadados técnicos (LGPD — Lei 13.709/2018) exclusivamente para prova de autoria.</span>
+                    </label>
+
+                    @if (!string.IsNullOrWhiteSpace(signError))
+                    {
+                        <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                            @signError
+                        </div>
+                    }
+
+                    <button type="button" @onclick="SubmitSignatureAsync" disabled="@(isSubmitting || !acceptedTerms)"
+                            class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-xs transition-colors disabled:opacity-50 cursor-pointer">
+                        @(isSubmitting ? "Registrando assinatura..." : "Confirmar e Assinar Contrato")
+                    </button>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Token { get; set; } = string.Empty;
+
+    private PublicContractViewDto? contract;
+    private bool isLoading = true;
+    private bool isSubmitting;
+    private bool acceptedTerms;
+    private bool padInitialized;
+    private string? loadError;
+    private string? signError;
+    private string signerName = string.Empty;
+    private string signerCpf = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var resp = await Http.GetAsync($"api/compliance/contracts/public/{Uri.EscapeDataString(Token)}");
+            if (resp.IsSuccessStatusCode)
+            {
+                contract = await resp.Content.ReadFromJsonAsync<PublicContractViewDto>();
+                signerName = contract?.PatientName ?? string.Empty;
+            }
+            else
+            {
+                loadError = "Contrato não encontrado ou link expirado.";
+            }
+        }
+        catch
+        {
+            loadError = "Não foi possível carregar o contrato no momento.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!isLoading && contract?.Status == "Pending" && !padInitialized)
+        {
+            padInitialized = true;
+            try { await JS.InvokeVoidAsync("signaturePad.init", "publicSignatureCanvas"); } catch { }
+        }
+    }
+
+    private async Task ClearSignatureAsync()
+    {
+        try { await JS.InvokeVoidAsync("signaturePad.clear", "publicSignatureCanvas"); } catch { }
+    }
+
+    private async Task SubmitSignatureAsync()
+    {
+        signError = null;
+        if (string.IsNullOrWhiteSpace(signerName) || string.IsNullOrWhiteSpace(signerCpf))
+        {
+            signError = "Informe seu nome completo e CPF antes de assinar.";
+            return;
+        }
+
+        try
+        {
+            var isEmpty = await JS.InvokeAsync<bool>("signaturePad.isEmpty", "publicSignatureCanvas");
+            if (isEmpty)
+            {
+                signError = "Por favor, desenhe sua assinatura no campo indicado antes de confirmar.";
+                return;
+            }
+
+            var dataUrl = await JS.InvokeAsync<string>("signaturePad.toDataUrl", "publicSignatureCanvas");
+            if (string.IsNullOrWhiteSpace(dataUrl) || dataUrl.Length < 500)
+            {
+                signError = "Assinatura inválida. Desenhe novamente no campo indicado.";
+                return;
+            }
+
+            isSubmitting = true;
+            StateHasChanged();
+
+            // Localização é OPCIONAL: nunca bloqueia assinatura nem marca assinado sem envio explícito
+            double? lat = null, lng = null;
+            string locStatus = "Unavailable";
+            string? deviceInfo = null;
+            try
+            {
+                var ev = await JS.InvokeAsync<GeoEvidence?>("signaturePad.collectEvidence");
+                if (ev != null)
+                {
+                    lat = ev.Latitude;
+                    lng = ev.Longitude;
+                    locStatus = ev.LocationStatus ?? "Unavailable";
+                    deviceInfo = ev.DeviceInfo;
+                }
+            }
+            catch { }
+
+            var resp = await Http.PostAsJsonAsync($"api/compliance/contracts/public/{Uri.EscapeDataString(Token)}/sign", new SignPublicContractRequest
+            {
+                SignerName = signerName.Trim(),
+                SignerCpf = signerCpf.Trim(),
+                SignatureDataUrl = dataUrl,
+                DeviceInfo = deviceInfo,
+                Latitude = lat,
+                Longitude = lng,
+                LocationConsentStatus = locStatus
+            });
+
+            if (resp.IsSuccessStatusCode)
+            {
+                contract = await resp.Content.ReadFromJsonAsync<PublicContractViewDto>();
+            }
+            else
+            {
+                signError = "Não foi possível concluir a assinatura. Verifique os dados e tente novamente.";
+            }
+        }
+        catch (Exception ex)
+        {
+            signError = $"Erro ao enviar assinatura: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+            StateHasChanged();
+        }
+    }
+
+    private class GeoEvidence
+    {
+        public double? Latitude { get; set; }
+        public double? Longitude { get; set; }
+        public string? LocationStatus { get; set; }
+        public string? DeviceInfo { get; set; }
+    }
+}

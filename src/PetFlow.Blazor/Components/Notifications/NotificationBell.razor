@@ -1,0 +1,160 @@
+@using PetFlow.Shared.DTOs.Notifications
+@using PetFlow.Blazor.Services
+@inject IAppNotificationsClientService NotifService
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="relative">
+    <button type="button" @onclick="ToggleOpen"
+            class="relative p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-600 hover:text-blue-600"
+            title="Central de Notificações">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                  d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+        </svg>
+        @if (UnreadCount > 0)
+        {
+            <span class="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
+                @(UnreadCount > 9 ? "9+" : UnreadCount.ToString())
+            </span>
+        }
+    </button>
+
+    @if (isOpen)
+    {
+        <div @onclick="() => isOpen = false" class="fixed inset-0 z-40"></div>
+        <div class="fixed inset-x-3 top-[56px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 rounded-2xl shadow-2xl border z-50 overflow-hidden"
+             style="background: var(--sf-surface); border-color: var(--sf-border); color: var(--sf-ink);">
+            <div class="px-4 py-3 border-b flex items-center justify-between"
+                 style="background: var(--sf-surface-2); border-color: var(--sf-border);">
+                <div class="flex items-center gap-2">
+                    <span class="text-sm font-bold" style="color: var(--sf-ink)">Notificações</span>
+                    @if (UnreadCount > 0)
+                    {
+                        <span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">@UnreadCount nova(s)</span>
+                    }
+                </div>
+                <div class="flex items-center gap-2">
+                    @if (UnreadCount > 0)
+                    {
+                        <button type="button" @onclick="MarkAllReadAsync" class="text-[11px] font-semibold text-blue-600 hover:underline">
+                            Marcar todas
+                        </button>
+                    }
+                    <button type="button" @onclick="EnableBrowserPushAsync" title="Ativar alertas no navegador"
+                            class="text-[11px] font-semibold text-slate-500 hover:text-slate-800">
+                        🔔 Push
+                    </button>
+                </div>
+            </div>
+
+            <div class="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                @if (notifications.Count == 0)
+                {
+                    <div class="p-8 text-center text-xs text-slate-500">
+                        Nenhuma notificação no momento.
+                    </div>
+                }
+                else
+                {
+                    @foreach (var n in notifications)
+                    {
+                        <div @onclick="() => OpenNotificationAsync(n)"
+                             class="p-3.5 hover:bg-slate-50 cursor-pointer transition-colors @(n.IsRead ? "opacity-75" : "bg-blue-50/40")">
+                            <div class="flex items-start justify-between gap-2">
+                                <span class="text-xs font-bold text-slate-900">@n.Title</span>
+                                @if (!n.IsRead)
+                                {
+                                    <span class="w-2 h-2 rounded-full bg-blue-600 flex-shrink-0 mt-1"></span>
+                                }
+                            </div>
+                            <p class="text-[11px] text-slate-600 mt-0.5 line-clamp-2">@n.Message</p>
+                            <span class="text-[10px] text-slate-400 mt-1 block">@n.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                        </div>
+                    }
+                }
+            </div>
+
+            <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-center">
+                <button type="button" @onclick='() => { isOpen = false; NavigationManager.NavigateTo("notifications-dashboard"); }'
+                        class="text-xs font-bold text-blue-600 hover:text-blue-800">
+                    Ver Dashboard de Notificações →
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private bool isOpen = false;
+    private List<AppNotificationDto> notifications = new();
+    private System.Threading.Timer? pollTimer;
+
+    private int UnreadCount => notifications.Count(n => !n.IsRead);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        pollTimer = new System.Threading.Timer(_ => _ = InvokeAsync(RefreshAsync), null, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            notifications = await NotifService.GetMyNotificationsAsync(20);
+            StateHasChanged();
+        }
+        catch { }
+    }
+
+    private async Task ToggleOpen()
+    {
+        isOpen = !isOpen;
+        if (isOpen) await RefreshAsync();
+    }
+
+    private async Task OpenNotificationAsync(AppNotificationDto n)
+    {
+        if (!n.IsRead)
+        {
+            await NotifService.MarkAsReadAsync(n.Id);
+            n.ReadAt = DateTime.UtcNow;
+            n.Status = "Read";
+        }
+        isOpen = false;
+        if (!string.IsNullOrWhiteSpace(n.ActionUrl))
+        {
+            NavigationManager.NavigateTo(n.ActionUrl.TrimStart('/'));
+        }
+    }
+
+    private async Task MarkAllReadAsync()
+    {
+        await NotifService.MarkAllAsReadAsync();
+        foreach (var n in notifications)
+        {
+            n.ReadAt ??= DateTime.UtcNow;
+            n.Status = "Read";
+        }
+    }
+
+    private async Task EnableBrowserPushAsync()
+    {
+        try
+        {
+            var status = await JS.InvokeAsync<string>("localCacheDb.requestPushPermission");
+            if (status == "granted")
+            {
+                await JS.InvokeVoidAsync("localCacheDb.showBrowserNotification", "meufis.io", "Notificações do navegador ativadas com sucesso!");
+            }
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        pollTimer?.Dispose();
+    }
+}

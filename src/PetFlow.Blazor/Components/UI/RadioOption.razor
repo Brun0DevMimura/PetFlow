@@ -1,0 +1,70 @@
+@typeparam TValue
+@* Componente Radio Option para usar dentro do RadioGroup *@
+
+<div class="flex items-start">
+    <div class="flex items-center h-5">
+        <input id="@Id"
+               type="radio"
+               name="@GroupName"
+               class="@GetRadioClasses()"
+               checked="@IsChecked"
+               disabled="@Disabled"
+               @onchange="HandleChange" />
+    </div>
+    <div class="ml-3 text-sm">
+        <label for="@Id" class="@GetLabelClasses()">
+            @if (!string.IsNullOrEmpty(Label))
+            {
+                @Label
+            }
+            else
+            {
+                @ChildContent
+            }
+        </label>
+        @if (!string.IsNullOrEmpty(Description))
+        {
+            <p class="text-gray-500">@Description</p>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public TValue? Value { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    
+    [CascadingParameter]
+    public RadioGroup<TValue>? RadioGroup { get; set; }
+    
+    private string Id { get; set; } = Guid.NewGuid().ToString();
+    private string GroupName => RadioGroup?.GetType().Name + RadioGroup?.GetHashCode() ?? "radio-group";
+    
+    private bool IsChecked => RadioGroup != null && EqualityComparer<TValue>.Default.Equals(RadioGroup.Value, Value);
+
+    private async Task HandleChange(ChangeEventArgs e)
+    {
+        if (RadioGroup != null && Value != null)
+        {
+            await RadioGroup.HandleOptionChange(Value);
+        }
+    }
+
+    private string GetRadioClasses()
+    {
+        var baseClasses = "h-4 w-4 border-gray-300 text-blue-600 focus:ring-blue-500 transition-colors";
+        var disabledClasses = Disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer";
+        
+        return $"{baseClasses} {disabledClasses}".Trim();
+    }
+
+    private string GetLabelClasses()
+    {
+        var baseClasses = "font-medium text-gray-700";
+        var disabledClasses = Disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer";
+        
+        return $"{baseClasses} {disabledClasses}".Trim();
+    }
+}

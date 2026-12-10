@@ -1,0 +1,275 @@
+@page "/events"
+@using PetFlow.Shared.DTOs.Compliance
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+
+<PageTitle>Eventos, Cursos & Workshops</PageTitle>
+
+<div class="max-w-7xl mx-auto p-4 sm:p-6 pb-24 md:pb-8 space-y-6">
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">Eventos, Cursos & Workshops (EVT-01)</h1>
+            <p class="text-sm text-gray-500">Crie aulões, workshops de postura e retiros com controle de vagas, pagamento e lista de presença.</p>
+        </div>
+        <button @onclick="OpenCreateForm" class="px-4 py-2.5 rounded-xl text-white font-bold text-sm cursor-pointer shadow-sm transition-all hover:opacity-90" style="background-color: var(--sf-primary);">
+            @(showCreate ? "Fechar Formulário" : "+ Novo Evento")
+        </button>
+    </div>
+
+    @if (showCreate)
+    {
+        <div class="bg-white rounded-2xl border border-gray-200 shadow-md p-5 sm:p-6 space-y-4 animate-in fade-in duration-150">
+            <div class="flex items-center justify-between border-b pb-3 border-gray-100">
+                <h3 class="text-base font-bold text-gray-900">@(editingEventId.HasValue ? "Editar Evento" : "Novo Evento / Workshop")</h3>
+                <button type="button" @onclick="() => showCreate = false" class="text-gray-400 hover:text-gray-600 text-sm">✕</button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Título do Evento *</label>
+                    <input @bind="newEvent.Title" placeholder="Ex: Workshop de Postura & Respiração" class="w-full px-3.5 py-2 border border-gray-300 rounded-xl text-sm" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Data e Horário *</label>
+                    <input type="datetime-local" @bind="newEvent.EventDate" class="w-full px-3.5 py-2 border border-gray-300 rounded-xl text-sm" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Local / Sala *</label>
+                    <input @bind="newEvent.Location" placeholder="Ex: Sala Principal ou Estúdio" class="w-full px-3.5 py-2 border border-gray-300 rounded-xl text-sm" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Preço por Vaga (R$) *</label>
+                    <input type="number" step="0.01" @bind="newEvent.Price" placeholder="0,00" class="w-full px-3.5 py-2 border border-gray-300 rounded-xl text-sm font-semibold" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Capacidade Máxima (Vagas) *</label>
+                    <input type="number" min="1" @bind="newEvent.MaxCapacity" placeholder="Ex: 15" class="w-full px-3.5 py-2 border border-gray-300 rounded-xl text-sm font-semibold" />
+                </div>
+                <div class="flex items-end gap-2">
+                    <button type="button" @onclick="SaveEvent" class="flex-1 px-4 py-2 rounded-xl text-white font-bold text-sm cursor-pointer shadow-sm transition-all hover:opacity-90 h-[42px]" style="background-color: var(--sf-primary);">
+                        @(editingEventId.HasValue ? "Salvar Alterações" : "Criar Evento")
+                    </button>
+                    @if (editingEventId.HasValue)
+                    {
+                        <button type="button" @onclick="CancelEdit" class="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 font-semibold text-xs h-[42px]">
+                            Cancelar
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        @foreach (var ev in events)
+        {
+            <div class="bg-white rounded-2xl border @(ev.Active ? "border-gray-200" : "border-gray-200/60 opacity-75 bg-gray-50/50") shadow-sm p-5 space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h3 class="text-lg font-bold text-gray-900">@ev.Title</h3>
+                            @if (!ev.Active)
+                            {
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-gray-200 text-gray-700">Concluído</span>
+                            }
+                            else
+                            {
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Ativo</span>
+                            }
+                        </div>
+                        <p class="text-xs text-gray-500 mt-0.5">@ev.EventDate.ToString("dd/MM/yyyy HH:mm") • @(ev.Location ?? "Estúdio") • <span class="font-bold text-gray-800">@ev.Price.ToString("C")</span></p>
+                    </div>
+                    <div class="flex flex-col items-end gap-1.5">
+                        <span class="px-2.5 py-1 rounded-full text-xs font-bold @(ev.EnrolledCount >= ev.MaxCapacity ? "bg-red-100 text-red-700" : "bg-blue-50 text-blue-700")">
+                            @ev.EnrolledCount / @ev.MaxCapacity vagas
+                        </span>
+                        <div class="flex items-center gap-1">
+                            <button type="button" @onclick="() => StartEditEvent(ev)" class="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors" title="Editar Evento">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                </svg>
+                            </button>
+                            <button type="button" @onclick="() => ToggleEventActive(ev)" class="p-1 @(ev.Active ? "text-amber-600 hover:bg-amber-50" : "text-emerald-600 hover:bg-emerald-50") rounded transition-colors text-xs font-bold" title="@(ev.Active ? "Marcar como Concluído" : "Reabrir Evento")">
+                                @(ev.Active ? "✓" : "↺")
+                            </button>
+                            <button type="button" @onclick="() => DeleteEvent(ev.Id)" class="p-1 text-gray-400 hover:text-red-600 rounded transition-colors" title="Excluir Evento">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Inscrição rápida -->
+                @if (ev.Active)
+                {
+                    <div class="flex gap-2">
+                        <input @bind="participantNames[ev.Id]" placeholder="Nome do participante..." class="flex-1 px-3 py-1.5 border border-gray-200 rounded-lg text-xs" />
+                        <button @onclick="() => Enroll(ev.Id)" disabled="@(ev.EnrolledCount >= ev.MaxCapacity)"
+                                class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-40">
+                            + Inscrever
+                        </button>
+                    </div>
+                }
+
+                <!-- Lista de Presença -->
+                @if (ev.Registrations.Any())
+                {
+                    <div class="divide-y divide-gray-100 border-t border-gray-100 pt-2">
+                        @foreach (var reg in ev.Registrations)
+                        {
+                            <div class="py-2 flex items-center justify-between text-xs">
+                                <span class="font-semibold text-gray-800">@reg.ParticipantName</span>
+                                <div class="flex items-center gap-2">
+                                    <button @onclick="() => TogglePaid(reg)"
+                                            class='px-2 py-0.5 rounded font-bold cursor-pointer @(reg.Paid ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800")'>
+                                        @(reg.Paid ? "Pago" : "Pendente")
+                                    </button>
+                                    <button @onclick="() => ToggleAttendance(reg)"
+                                            class='px-2 py-0.5 rounded font-bold cursor-pointer @(reg.Attended ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600")'>
+                                        @(reg.Attended ? "Presente ✓" : "Check-in")
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private List<StudioEventDto> events = new();
+    private bool showCreate;
+    private Guid? editingEventId = null;
+    private CreateStudioEventRequest newEvent = new() { EventDate = DateTime.Today.AddDays(7).AddHours(10), MaxCapacity = 15 };
+    private Dictionary<Guid, string> participantNames = new();
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private void OpenCreateForm()
+    {
+        if (showCreate && editingEventId == null)
+        {
+            showCreate = false;
+        }
+        else
+        {
+            editingEventId = null;
+            newEvent = new CreateStudioEventRequest { EventDate = DateTime.Today.AddDays(7).AddHours(10), MaxCapacity = 15 };
+            showCreate = true;
+        }
+    }
+
+    private void StartEditEvent(StudioEventDto ev)
+    {
+        editingEventId = ev.Id;
+        newEvent = new CreateStudioEventRequest
+        {
+            Title = ev.Title,
+            Description = ev.Description,
+            EventDate = ev.EventDate,
+            Location = ev.Location,
+            Price = ev.Price,
+            MaxCapacity = ev.MaxCapacity
+        };
+        showCreate = true;
+    }
+
+    private void CancelEdit()
+    {
+        editingEventId = null;
+        newEvent = new CreateStudioEventRequest { EventDate = DateTime.Today.AddDays(7).AddHours(10), MaxCapacity = 15 };
+        showCreate = false;
+    }
+
+    private async Task Load()
+    {
+        events = await Http.GetFromJsonAsync<List<StudioEventDto>>("api/events") ?? new();
+        foreach (var e in events)
+        {
+            if (!participantNames.ContainsKey(e.Id)) participantNames[e.Id] = "";
+        }
+    }
+
+    private async Task SaveEvent()
+    {
+        if (string.IsNullOrWhiteSpace(newEvent.Title))
+        {
+            Snackbar.Add("Informe o título do evento.", Severity.Warning);
+            return;
+        }
+
+        if (editingEventId.HasValue)
+        {
+            var res = await Http.PutAsJsonAsync($"api/events/{editingEventId.Value}", newEvent);
+            if (res.IsSuccessStatusCode)
+            {
+                Snackbar.Add("Evento atualizado com sucesso!", Severity.Success);
+                CancelEdit();
+                await Load();
+            }
+            else Snackbar.Add("Erro ao atualizar evento.", Severity.Error);
+        }
+        else
+        {
+            var res = await Http.PostAsJsonAsync("api/events", newEvent);
+            if (res.IsSuccessStatusCode)
+            {
+                Snackbar.Add("Evento criado com sucesso!", Severity.Success);
+                newEvent = new CreateStudioEventRequest { EventDate = DateTime.Today.AddDays(7).AddHours(10), MaxCapacity = 15 };
+                showCreate = false;
+                await Load();
+            }
+            else Snackbar.Add("Erro ao criar evento.", Severity.Error);
+        }
+    }
+
+    private async Task ToggleEventActive(StudioEventDto ev)
+    {
+        var res = await Http.PatchAsync($"api/events/{ev.Id}/toggle-active", null);
+        if (res.IsSuccessStatusCode)
+        {
+            ev.Active = !ev.Active;
+            Snackbar.Add(ev.Active ? "Evento reaberto!" : "Evento marcado como concluído!", Severity.Success);
+        }
+    }
+
+    private async Task DeleteEvent(Guid eventId)
+    {
+        var res = await Http.DeleteAsync($"api/events/{eventId}");
+        if (res.IsSuccessStatusCode)
+        {
+            Snackbar.Add("Evento excluído com sucesso!", Severity.Success);
+            await Load();
+        }
+    }
+
+    private async Task Enroll(Guid eventId)
+    {
+        var name = participantNames.GetValueOrDefault(eventId);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var res = await Http.PostAsJsonAsync($"api/events/{eventId}/register", new RegisterEventParticipantRequest { ParticipantName = name });
+        if (res.IsSuccessStatusCode)
+        {
+            participantNames[eventId] = "";
+            await Load();
+        }
+        else Snackbar.Add(await res.Content.ReadAsStringAsync(), Severity.Warning);
+    }
+
+    private async Task TogglePaid(EventRegistrationDto reg)
+    {
+        await Http.PatchAsync($"api/events/registrations/{reg.Id}/paid", null);
+        reg.Paid = !reg.Paid;
+    }
+
+    private async Task ToggleAttendance(EventRegistrationDto reg)
+    {
+        await Http.PatchAsync($"api/events/registrations/{reg.Id}/attendance", null);
+        reg.Attended = !reg.Attended;
+    }
+}

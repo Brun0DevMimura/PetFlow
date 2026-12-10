@@ -1,0 +1,157 @@
+@using PetFlow.Blazor.Services
+@implements IDisposable
+@inject ISnackbar SnackbarService
+
+<div class="fixed bottom-4 right-4 z-[100] flex flex-col gap-3 max-w-md w-full px-2 sm:px-0 pointer-events-none">
+    @foreach (var toast in _toasts)
+    {
+        <div class="@GetToastClasses(toast.Severity) pointer-events-auto transform transition-all duration-300 ease-out shadow-lg rounded-lg border p-4 flex items-center gap-3 animate-slide-in">
+            <div class="flex-shrink-0">
+                @if (toast.Severity == Severity.Success)
+                {
+                    <svg class="w-5 h-5 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                }
+                else if (toast.Severity == Severity.Error)
+                {
+                    <svg class="w-5 h-5 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                }
+                else if (toast.Severity == Severity.Warning)
+                {
+                    <svg class="w-5 h-5 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                }
+                else
+                {
+                    <svg class="w-5 h-5 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                }
+            </div>
+            <div class="flex-1 min-w-0 flex items-center justify-between gap-3">
+                <p class="text-sm font-medium text-gray-900">@toast.Message</p>
+                @if (!string.IsNullOrEmpty(toast.ActionText) && toast.OnAction != null)
+                {
+                    <button type="button" 
+                            @onclick="() => ExecuteAction(toast)"
+                            @onclick:stopPropagation="true"
+                            class="flex-shrink-0 text-xs font-bold uppercase tracking-wider text-blue-700 hover:text-blue-900 bg-blue-100 hover:bg-blue-200 border border-blue-300 px-2.5 py-1 rounded-md transition-all shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 active:scale-95 cursor-pointer">
+                        @toast.ActionText
+                    </button>
+                }
+            </div>
+            <button @onclick="() => RemoveToast(toast.Id)" @onclick:stopPropagation="true" class="flex-shrink-0 text-gray-400 hover:text-gray-500 transition-colors p-1 cursor-pointer">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+    }
+</div>
+
+<style>
+    .animate-slide-in {
+        animation: slideIn 0.3s ease-out forwards;
+    }
+
+    @@keyframes slideIn {
+        from {
+            opacity: 0;
+            transform: translateX(100%);
+        }
+        to {
+            opacity: 1;
+            transform: translateX(0);
+        }
+    }
+</style>
+
+@code {
+    private List<ToastModel> _toasts = new();
+
+    protected override void OnInitialized()
+    {
+        if (SnackbarService is SnackbarService service)
+        {
+            service.OnShow += HandleShow;
+        }
+    }
+
+    private void HandleShow(ToastOptions options)
+    {
+        var toast = new ToastModel
+        {
+            Id = Guid.NewGuid(),
+            Message = options.Message,
+            Severity = options.Severity,
+            ActionText = options.ActionText,
+            OnAction = options.OnAction
+        };
+
+        _toasts.Add(toast);
+        StateHasChanged();
+
+        var duration = options.DurationMs > 0 ? options.DurationMs : (options.OnAction != null ? 7000 : 5000);
+        Task.Delay(duration).ContinueWith(_ => RemoveToast(toast.Id));
+    }
+
+    private async Task ExecuteAction(ToastModel toast)
+    {
+        if (toast.OnAction != null)
+        {
+            try
+            {
+                await toast.OnAction.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Erro ao executar ação do toast: {ex.Message}");
+            }
+        }
+        RemoveToast(toast.Id);
+    }
+
+    private void RemoveToast(Guid id)
+    {
+        var toast = _toasts.FirstOrDefault(t => t.Id == id);
+        if (toast != null)
+        {
+            _toasts.Remove(toast);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private string GetToastClasses(Severity severity)
+    {
+        var baseClasses = "bg-white border-gray-200";
+        return severity switch
+        {
+            Severity.Success => "bg-green-50 border-green-200",
+            Severity.Error => "bg-red-50 border-red-200",
+            Severity.Warning => "bg-amber-50 border-amber-200",
+            Severity.Info => "bg-blue-50 border-blue-200",
+            _ => baseClasses
+        };
+    }
+
+    public void Dispose()
+    {
+        if (SnackbarService is SnackbarService service)
+        {
+            service.OnShow -= HandleShow;
+        }
+    }
+
+    private class ToastModel
+    {
+        public Guid Id { get; set; }
+        public string Message { get; set; } = "";
+        public Severity Severity { get; set; }
+        public string? ActionText { get; set; }
+        public Func<Task>? OnAction { get; set; }
+    }
+}

@@ -1,0 +1,78 @@
+@page "/google-callback"
+@using PetFlow.Blazor.Services
+@inject IntegrationService IntegrationService
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+
+<PageTitle>Conectando ao Google...</PageTitle>
+
+<div class="min-h-screen flex flex-col items-center justify-center bg-gray-50">
+    <div class="bg-white p-8 rounded-xl shadow-lg flex flex-col items-center">
+        @if (_isProcessing)
+        {
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mb-4"></div>
+            <h2 class="text-xl font-semibold text-gray-800">Conectando ao Google Agenda...</h2>
+            <p class="text-gray-500 mt-2">Por favor, aguarde enquanto finalizamos a configuração.</p>
+        }
+        else
+        {
+            <div class="text-red-500 text-xl mb-4">⚠️</div>
+            <h2 class="text-xl font-semibold text-gray-800">Erro na Conexão</h2>
+            <p class="text-gray-500 mt-2">@_errorMessage</p>
+            <button @onclick="GoBack" class="mt-6 px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors">
+                Voltar
+            </button>
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery]
+    public string? Code { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string? Error { get; set; }
+
+    private bool _isProcessing = true;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrEmpty(Error))
+        {
+            _isProcessing = false;
+            _errorMessage = $"O Google retornou um erro: {Error}";
+            return;
+        }
+
+        if (string.IsNullOrEmpty(Code))
+        {
+            _isProcessing = false;
+            _errorMessage = "Código de autorização não encontrado.";
+            return;
+        }
+
+        try
+        {
+            // The redirect URI must match exactly what was sent in the auth request
+            // We'll assume the base URL + "google-callback"
+            var uri = NavigationManager.BaseUri + "google-callback";
+            
+            await IntegrationService.ConnectGoogleAsync(Code, uri);
+            
+            Snackbar.Add("Google Agenda conectado com sucesso!", Severity.Success);
+            NavigationManager.NavigateTo("settings");
+        }
+        catch (Exception ex)
+        {
+            _isProcessing = false;
+            _errorMessage = "Falha ao processar a conexão: " + ex.Message;
+            Console.WriteLine(ex);
+        }
+    }
+
+    private void GoBack()
+    {
+        NavigationManager.NavigateTo("settings");
+    }
+}

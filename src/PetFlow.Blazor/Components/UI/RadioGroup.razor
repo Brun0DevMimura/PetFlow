@@ -1,0 +1,65 @@
+@typeparam TValue
+@* Componente Radio Group customizado com Tailwind CSS *@
+
+<div class="@GetContainerClasses()">
+    @if (!string.IsNullOrEmpty(Label))
+    {
+        <label class="block text-sm font-medium text-gray-700 mb-3">
+            @Label
+            @if (Required)
+            {
+                <span class="text-red-500">*</span>
+            }
+        </label>
+    }
+    
+    <div class="@GetOptionsContainerClasses()">
+        @ChildContent
+    </div>
+    
+    @if (!string.IsNullOrEmpty(HelperText))
+    {
+        <p class="mt-2 text-sm text-gray-500">@HelperText</p>
+    }
+    
+    @if (!string.IsNullOrEmpty(ErrorText))
+    {
+        <p class="mt-2 text-sm text-red-600">@ErrorText</p>
+    }
+</div>
+
+@code {
+    [Parameter] public TValue? Value { get; set; }
+    [Parameter] public EventCallback<TValue> ValueChanged { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? HelperText { get; set; }
+    [Parameter] public string? ErrorText { get; set; }
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string Layout { get; set; } = "vertical"; // vertical, horizontal
+    [Parameter] public string AdditionalClasses { get; set; } = "";
+    
+    private string GroupName { get; set; } = Guid.NewGuid().ToString();
+
+    internal async Task HandleOptionChange(TValue newValue)
+    {
+        Value = newValue;
+        await ValueChanged.InvokeAsync(newValue);
+    }
+
+    private string GetContainerClasses()
+    {
+        return $"{AdditionalClasses}".Trim();
+    }
+
+    private string GetOptionsContainerClasses()
+    {
+        return Layout == "horizontal" 
+            ? "flex flex-wrap gap-4" 
+            : "space-y-3";
+    }
+
+    [CascadingParameter]
+    public RadioGroup<TValue>? Parent { get; set; }
+}

@@ -1,0 +1,362 @@
+@page "/messages"
+@using PetFlow.Shared.DTOs.Messages
+@using PetFlow.Domain.Entities
+@inject IMessageTemplateService MessageService
+@inject ISnackbar Snackbar
+@inject ClientSettingsService SettingsService
+
+<PageTitle>Mensagens - Configuração</PageTitle>
+
+<div class="max-w-4xl mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-5">
+    <!-- TH2-21 / P8: Cabeçalho e Abas Fixas (sticky) -->
+    <div class="sticky top-[54px] sm:top-[60px] z-20 -mx-3 px-3 sm:mx-0 sm:px-4 py-3 rounded-2xl backdrop-blur-md border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs"
+         style="background: color-mix(in srgb, var(--sf-surface) 94%, transparent); border-color: var(--sf-border);">
+        <div>
+            <h1 class="text-lg sm:text-xl font-bold text-gray-800">Mensagens &amp; Modelos</h1>
+            <p class="text-xs text-gray-500">WhatsApp manual, modelos com variáveis clicáveis e texto pronto para seu app de e-mail.</p>
+        </div>
+        <div class="flex gap-1.5 bg-gray-100 p-1 rounded-xl shrink-0">
+            <button type="button" @onclick='() => activeMainTab = "templates"'
+                    class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer @(activeMainTab == "templates" ? "bg-white text-gray-900 shadow-xs" : "text-gray-500 hover:text-gray-900")">
+                Modelos de Mensagem
+            </button>
+            <button type="button" @onclick='() => activeMainTab = "history"'
+                    class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer @(activeMainTab == "history" ? "bg-white text-gray-900 shadow-xs" : "text-gray-500 hover:text-gray-900")">
+                Histórico &amp; Disparos
+            </button>
+        </div>
+    </div>
+
+    @if (activeMainTab == "history")
+    {
+        <!-- TH2-21 / P8: WhatsApp Manual + Últimas Mensagens Geradas + E-mail direcionado ao app nativo (Automações/Fila/Monitoramento removidos da UI) -->
+        <div class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="bg-white p-4 rounded-xl border border-gray-100 shadow-xs">
+                    <div class="text-[11px] font-bold uppercase text-gray-400">WhatsApp Manual</div>
+                    <div class="text-base font-black text-emerald-600 mt-1 flex items-center gap-1.5">
+                        <span>💬</span> Envio pelo seu próprio número
+                    </div>
+                    <div class="text-xs text-gray-500 mt-0.5">O PetFlow gera a mensagem pronta para você revisar e disparar diretamente no seu WhatsApp.</div>
+                </div>
+                <div class="bg-white p-4 rounded-xl border border-gray-100 shadow-xs">
+                    <div class="text-[11px] font-bold uppercase text-gray-400">E-mails Gerados</div>
+                    <div class="text-base font-black text-blue-600 mt-1 flex items-center gap-1.5">
+                        <span>✉️</span> Abertura no seu app de e-mail
+                    </div>
+                    <div class="text-xs text-gray-500 mt-0.5">E-mails não são disparados pelo servidor; ao clicar, o texto gerado abre direto no seu app de e-mail (Desktop/Mobile/PWA).</div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-xs border border-gray-100 overflow-hidden">
+                <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-bold text-gray-800">Últimas Mensagens Geradas</h3>
+                        <p class="text-xs text-gray-500">Resumo dos últimos textos preparados para envio manual</p>
+                    </div>
+                </div>
+                <div class="divide-y divide-gray-100">
+                    <div class="p-4 hover:bg-gray-50/60 transition-colors flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-sm">📅</span>
+                            <div>
+                                <div class="font-bold text-gray-900">Confirmação de Agendamento</div>
+                                <div class="text-gray-500 text-[11px]">Modelo WhatsApp manual com link de Anamnese e rota</div>
+                            </div>
+                        </div>
+                        <a href="mailto:?subject=Confirma%C3%A7%C3%A3o%20de%20Atendimento&body=Ol%C3%A1!%20Passando%20para%20confirmar%20nosso%20pr%C3%B3ximo%20atendimento."
+                           class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-[11px]">
+                            ✉️ Abrir no App de E-mail
+                        </a>
+                    </div>
+                    <div class="p-4 hover:bg-gray-50/60 transition-colors flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-sm">🎂</span>
+                            <div>
+                                <div class="font-bold text-gray-900">Parabéns ao Aniversariante</div>
+                                <div class="text-gray-500 text-[11px]">Disparo manual via Painel ou Notificações</div>
+                            </div>
+                        </div>
+                        <a href="mailto:?subject=Feliz%20Anivers%C3%A1rio!&body=Desejamos%20um%20feliz%20anivers%C3%A1rio%20com%20muita%20sa%C3%BAde%20e%20movimento!"
+                           class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-[11px]">
+                            ✉️ Abrir no App de E-mail
+                        </a>
+                    </div>
+                    <div class="p-4 hover:bg-gray-50/60 transition-colors flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center font-bold text-sm">🧾</span>
+                            <div>
+                                <div class="font-bold text-gray-900">Recibo / Cobrança de Mensalidade</div>
+                                <div class="text-gray-500 text-[11px]">Enviado manualmente via WhatsApp ou app de e-mail</div>
+                            </div>
+                        </div>
+                        <a href="mailto:?subject=Comprovante%20de%20Atendimento&body=Ol%C3%A1!%20Segue%20o%20resumo%20do%20seu%20atendimento%20e%20pagamento."
+                           class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-[11px]">
+                            ✉️ Abrir no App de E-mail
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+    <div class="bg-white rounded-xl shadow-md overflow-hidden">
+        <!-- Tabs -->
+        <div class="flex border-b border-gray-200 overflow-x-auto scrollbar-hide">
+            @foreach (var status in Enum.GetValues<AppointmentStatus>().Where(s => s != AppointmentStatus.Rescheduled))
+            {
+                <button @onclick="() => SelectStatus(status)" 
+                        class="@GetTabClass(status) px-4 sm:px-6 py-3 sm:py-4 font-medium text-xs sm:text-sm whitespace-nowrap transition-colors focus:outline-none flex-shrink-0 cursor-pointer">
+                    @GetStatusLabel(status)
+                </button>
+            }
+        </div>
+
+        <!-- Content -->
+        <div class="p-4 sm:p-6 space-y-4">
+            @if (isLoading)
+            {
+                <div class="flex justify-center p-8">
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                </div>
+            }
+            else
+            {
+                <div class="space-y-4">
+                    <!-- TH2-21: Variáveis clicáveis para ADICIONAR ou REMOVER do texto -->
+                    <div class="bg-blue-50/70 border border-blue-200 rounded-xl p-4 text-xs sm:text-sm text-blue-900 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="font-bold">Variáveis interativas (clique para adicionar ou remover do modelo):</p>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                            @foreach (var v in AvailableTemplateVariables)
+                            {
+                                var isUsed = !string.IsNullOrEmpty(currentContent) && currentContent.Contains(v.Token, StringComparison.Ordinal);
+                                <button type="button" @onclick="() => ToggleTemplateVariable(v.Token)"
+                                        title="@(isUsed ? $"Clique para remover {v.Token}" : $"Clique para inserir {v.Token} ({v.Label})")"
+                                        class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 @(isUsed ? "bg-blue-600 text-white border-blue-600 shadow-xs" : "bg-white text-blue-800 border-blue-200 hover:bg-blue-100")">
+                                    <span>@(isUsed ? "✕" : "+")</span>
+                                    <span class="font-mono">@v.Token</span>
+                                    <span class="text-[10px] opacity-80 hidden sm:inline">(@v.Label)</span>
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Mensagem para @GetStatusLabel(currentStatus)</label>
+                        <textarea @bind="currentContent" rows="6" 
+                                  class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none"
+                                  placeholder="Olá {NomePaciente}! 👋 Seu agendamento foi realizado para o dia {Data} às {Hora}. Por favor, preencha sua ficha de anamnese: {LinkAnamnese}">
+                        </textarea>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-4">
+                        <a href="@($"mailto:?subject={Uri.EscapeDataString($"Mensagem - {GetStatusLabel(currentStatus)}")}&body={Uri.EscapeDataString(currentContent ?? "")}")"
+                           class="px-4 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors">
+                            <span>✉️</span> Testar no App de E-mail
+                        </a>
+                        <button @onclick="SaveTemplate" disabled="@isSaving" 
+                                class="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-2 rounded-lg transition-colors flex items-center justify-center gap-2 shadow-md disabled:opacity-50 w-full sm:w-auto cursor-pointer">
+                            @if (isSaving) { <span>Salvando...</span> } else { <span>Salvar Alterações</span> }
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+    }
+</div>
+
+@code {
+    private string activeMainTab = "templates";
+    private List<MessageTemplateDto> templates = new();
+    private AppointmentStatus currentStatus = AppointmentStatus.Scheduled;
+    private string currentContent = "";
+    private bool isLoading = true;
+    private bool isSaving = false;
+
+    private record TemplateVar(string Token, string Label);
+    private List<TemplateVar> AvailableTemplateVariables => new()
+    {
+        new("{NomePaciente}", SettingsService.GetPatientLabel()),
+        new("{Data}", "Data"),
+        new("{Hora}", "Hora"),
+        new("{Profissional}", "Profissional"),
+        new("{Clinica}", "Estúdio"),
+        new("{GoogleMaps}", "Google Maps"),
+        new("{LinkAgenda}", "Agenda"),
+        new("{LinkAnamnese}", "Anamnese"),
+        new("{LinkAvaliacao}", "Avaliação")
+    };
+
+    private void ToggleTemplateVariable(string token)
+    {
+        currentContent ??= "";
+        if (currentContent.Contains(token, StringComparison.Ordinal))
+        {
+            currentContent = currentContent
+                .Replace(" " + token, "", StringComparison.Ordinal)
+                .Replace(token + " ", "", StringComparison.Ordinal)
+                .Replace(token, "", StringComparison.Ordinal)
+                .Trim();
+        }
+        else
+        {
+            currentContent = string.IsNullOrWhiteSpace(currentContent)
+                ? token
+                : $"{currentContent.TrimEnd()} {token}";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTemplates();
+    }
+
+    private async Task LoadTemplates()
+    {
+        try
+        {
+            isLoading = true;
+            templates = await MessageService.GetAllAsync();
+            SelectStatus(AppointmentStatus.Scheduled);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar templates: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SelectStatus(AppointmentStatus status)
+    {
+        currentStatus = status;
+        var template = templates.FirstOrDefault(t => t.Status == status);
+        currentContent = !string.IsNullOrWhiteSpace(template?.Content) 
+            ? template.Content 
+            : GetDefaultTemplate(status);
+        StateHasChanged();
+    }
+
+    private async Task SaveTemplate()
+    {
+        try
+        {
+            isSaving = true;
+            var dto = new UpdateMessageTemplateDto
+            {
+                Status = currentStatus,
+                Content = currentContent,
+                Active = true
+            };
+
+            var updated = await MessageService.UpdateAsync(dto);
+            
+            // Update local list
+            var existingIndex = templates.FindIndex(t => t.Status == updated.Status);
+            if (existingIndex >= 0)
+            {
+                templates[existingIndex] = updated;
+            }
+            else
+            {
+                templates.Add(updated);
+            }
+
+            Snackbar.Add("Mensagem salva com sucesso!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private string GetTabClass(AppointmentStatus status)
+    {
+        return currentStatus == status 
+            ? "border-b-2 border-blue-600 text-blue-600 bg-blue-50/50" 
+            : "text-gray-500 hover:text-gray-700 hover:bg-gray-50";
+    }
+
+    private string GetStatusLabel(AppointmentStatus status)
+    {
+        return status switch
+        {
+            AppointmentStatus.Scheduled => "Novo Agendamento",
+            AppointmentStatus.AwaitingConfirmation => "Lembrete/Cobrança",
+            AppointmentStatus.Confirmed => "Confirmação",
+            AppointmentStatus.Completed => "Conclusão e Pós-Venda",
+            AppointmentStatus.Absent => "Falta (No-Show)",
+            AppointmentStatus.Incomplete => "Não Concluído",
+            AppointmentStatus.Rescheduled => "Reagendado",
+            AppointmentStatus.Canceled => "Cancelamento",
+            _ => status.ToString()
+        };
+    }
+
+    private string GetDefaultTemplate(AppointmentStatus status)
+    {
+        return status switch
+        {
+            AppointmentStatus.Scheduled => 
+                $"Olá {{NomePaciente}}! \U0001F44B\n\n" +
+                $"Seu agendamento na {SettingsService.AppTitle} foi realizado com sucesso! \U00002728\n\n" +
+                $"\U0001F4C5 {{Data}} às {{Hora}}\n" +
+                $"👤 Profissional: {{Profissional}}\n\n" +
+                $"Para agilizarmos seu atendimento, por favor preencha sua ficha de anamnese antes de vir:\n{{LinkAnamnese}}\n\n" +
+                $"\U0001F4CD Localização: {{GoogleMaps}}\n\n" +
+                $"Adicione ao seu calendário: {{LinkAgenda}}\n\n" +
+                $"Até logo! \U0001F60A",
+
+            AppointmentStatus.AwaitingConfirmation => 
+                $"Olá {{NomePaciente}}! \U0001F60A\n\n" +
+                $"Passando para lembrar do seu atendimento agendado para amanhã, {{Data}} às {{Hora}}, com {{Profissional}} na {SettingsService.AppTitle}.\n\n" +
+                $"Podemos confirmar sua presença? \U00002705\n\n" +
+                $"\U0001F4CD Veja como chegar: {{GoogleMaps}}\n\n" +
+                $"Aguardo seu retorno! \U00002728",
+
+            AppointmentStatus.Confirmed => 
+                $"Tudo certo, {{NomePaciente}}! \U0001F44D\n\n" +
+                $"Sua presença está confirmada para o dia {{Data}} às {{Hora}}. Ficamos muito felizes em receber você!\n\n" +
+                $"\U0001F4CD Endereço: {{GoogleMaps}}\n\n" +
+                $"Até breve! \U0001F44B\U0001F60A",
+
+            AppointmentStatus.Canceled => 
+                $"Olá {{NomePaciente}}. \U000026A0\n\n" +
+                $"Confirmamos o cancelamento do seu agendamento previsto para o dia {{Data}}.\n\n" +
+                $"Caso deseje reagendar para outro dia ou horário, estamos à total disposição para te ajudar! \U0001F4C5\U00002728",
+
+            AppointmentStatus.Completed => 
+                $"Olá {{NomePaciente}}! \U0001F60A\n\n" +
+                $"Passando para agradecer pela visita de hoje à {SettingsService.AppTitle}. Esperamos que tenha tido uma ótima experiência!\n\n" +
+                $"Sua avaliação é muito importante para nós. Se puder, deixe seu comentário no link abaixo:\n{{LinkAvaliacao}} \U0001F64F\n\n" +
+                $"Até a próxima! \U00002728\U0001F44B",
+
+            AppointmentStatus.Absent =>
+                $"Olá {{NomePaciente}}! Sentimos sua falta hoje na {SettingsService.AppTitle}. \U000026A0\n\n" +
+                $"Conforme nossa política de atendimento, ausências não comunicadas com antecedência consomem a sessão reservada.\n\n" +
+                $"Caso deseje verificar uma reposição ou marcar seu próximo horário, entre em contato conosco! \U0001F4C5\U00002728",
+
+            AppointmentStatus.Incomplete =>
+                $"Olá {{NomePaciente}}! Esperamos que esteja se sentindo bem. \U0001FA7A\n\n" +
+                $"Registramos a interrupção do seu atendimento de hoje por motivos de força maior. O crédito da sua sessão foi mantido intacto.\n\n" +
+                $"Qualquer dúvida estamos à disposição! \U00002728",
+
+            AppointmentStatus.Rescheduled =>
+                $"Olá {{NomePaciente}}! \U0001F504\n\n" +
+                $"Confirmamos a remarcação do seu agendamento para o dia {{Data}} às {{Hora}} com {{Profissional}} na {SettingsService.AppTitle}.\n\n" +
+                $"Te esperamos! \U00002728\U0001F44B",
+
+            _ => ""
+        };
+    }
+}

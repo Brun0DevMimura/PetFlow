@@ -1,0 +1,763 @@
+@page "/contracts"
+@using PetFlow.Shared.DTOs.Compliance
+@using PetFlow.Shared.DTOs.Patients
+@using PetFlow.Blazor.Services
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject IPatientService PatientService
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject NavigationManager NavigationManager
+
+<PageTitle>Contratos Eletrônicos</PageTitle>
+
+<div class="max-w-7xl mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-5">
+    <!-- Cabeçalho & Abas Fixas (P8 / TH2-21) -->
+    <div class="sticky top-[54px] sm:top-[60px] z-20 -mx-3 px-3 sm:mx-0 sm:px-4 py-3 rounded-2xl backdrop-blur-md border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+         style="background: color-mix(in srgb, var(--sf-surface) 94%, transparent); border-color: var(--sf-border);">
+        <div>
+            <h1 class="text-lg sm:text-2xl font-bold text-gray-900">Contratos Eletrônicos</h1>
+            <p class="text-xs text-gray-500">Até 4 modelos editáveis, assinatura em tela girada no celular, evidências jurídicas e PDF.</p>
+        </div>
+        <div class="flex gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0 overflow-x-auto">
+            <button type="button" @onclick='() => activeTab = "sign"'
+                    class="px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer @(activeTab == "sign" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600")">
+                ✍️ Assinar / Enviar
+            </button>
+            <button type="button" @onclick='() => activeTab = "templates"'
+                    class="px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer @(activeTab == "templates" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600")">
+                📝 4 Modelos Editáveis
+            </button>
+            <button type="button" @onclick='() => activeTab = "signed"'
+                    class="px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer @(activeTab == "signed" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600")">
+                📂 Assinados (@contracts.Count)
+            </button>
+        </div>
+    </div>
+
+    <!-- P5 / TH2-20: Aviso Permanente de Guarda Legal (Responsabilidade do Profissional/Clínica) -->
+    <div class="p-3.5 sm:p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs leading-relaxed flex items-start gap-3">
+        <span class="text-lg shrink-0">⚖️</span>
+        <div>
+            <strong class="block mb-0.5">Aviso Importante sobre Guarda de Contratos (LGPD / Código Civil):</strong>
+            A guarda e o arquivamento legal de contratos assinados (5 anos) e prontuários clínicos (20 anos) são de <strong>exclusiva responsabilidade do profissional ou clínica</strong>.
+            Após cada assinatura, <strong>baixe o PDF assinado (com o Certificado de Evidências)</strong> e salve-o em seu próprio arquivo seguro (Google Drive, OneDrive ou backup local). O PetFlow atua apenas como ferramenta operacional enquanto sua conta estiver ativa, não substituindo um cofre jurídico permanente.
+        </div>
+    </div>
+
+    @if (activeTab == "templates")
+    {
+        <!-- Editor e Persistência dos 4 Modelos do Estúdio (TH2-20) -->
+        <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-base font-bold text-gray-900">Personalizar os 4 Modelos de Contrato do Estúdio</h2>
+                    <p class="text-xs text-gray-500">Edite as cláusulas e clique em Salvar Modelo para reutilizar sempre nos seus pacientes.</p>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                    @foreach (var kv in TemplateSlots)
+                    {
+                        <button type="button" @onclick="() => SelectTemplateForEdit(kv.Key)"
+                                class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer @(editingTemplateKey == kv.Key ? "bg-blue-600 text-white border-blue-600" : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100")">
+                            @kv.Value
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div class="sm:col-span-3">
+                    <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Título do Modelo</label>
+                    <input @bind="editingTemplateTitle" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm font-semibold" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Prazo p/ Assinar</label>
+                    <select @bind="editingTemplateDays" class="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm font-semibold bg-white">
+                        <option value="3">3 dias</option>
+                        <option value="7">7 dias (Recomendado)</option>
+                        <option value="15">15 dias</option>
+                    </select>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Cláusulas e Termos do Modelo</label>
+                <textarea @bind="editingTemplateBody" rows="10" class="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-xs leading-relaxed font-sans"></textarea>
+            </div>
+
+            <div class="flex justify-end">
+                <button type="button" @onclick="SaveContractTemplateAsync" disabled="@isSavingTemplate"
+                        class="sf-btn-primary px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50">
+                    @(isSavingTemplate ? "Salvando modelo..." : "💾 Salvar Modelo de Contrato")
+                </button>
+            </div>
+        </div>
+    }
+    else if (activeTab == "signed")
+    {
+        <!-- Contratos Assinados + Reenviar/Atualizar + PDF com Certificado -->
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+            <h2 class="text-base font-bold text-gray-800">Contratos Assinados (@contracts.Count)</h2>
+            @if (!contracts.Any())
+            {
+                <p class="text-sm text-gray-400 py-8 text-center">Nenhum contrato assinado ainda.</p>
+            }
+            else
+            {
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    @foreach (var c in contracts)
+                    {
+                        <div class="p-4 rounded-xl border border-gray-200 space-y-2.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="font-bold text-sm text-gray-900 truncate">@c.Title</div>
+                                    <div class="text-xs text-gray-500">@c.PatientName • Assinado em @c.SignedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                                    @if (!string.IsNullOrWhiteSpace(c.SignerCpf))
+                                    {
+                                        <div class="text-[11px] text-slate-500">CPF: @c.SignerCpf • IP: @(c.SignedIp ?? "-")</div>
+                                    }
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button type="button" @onclick="() => LoadContractForUpdateAndResend(c)"
+                                            class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold cursor-pointer"
+                                            title="Atualizar cláusulas e reenviar para nova assinatura">
+                                        ↻ Atualizar / Reenviar
+                                    </button>
+                                    <button type="button" @onclick="() => PrintContractPdf(c)"
+                                            class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold cursor-pointer"
+                                            title="Baixar PDF com Certificado de Evidências">
+                                        📄 PDF
+                                    </button>
+                                </div>
+                            </div>
+                            <img src="@c.SignatureDataUrl" class="h-14 border border-gray-200 rounded sf-keep-white p-1" style="background: #FFFFFF !important;" />
+                            <div class="text-[10px] font-mono text-gray-400 break-all">
+                                SHA-256: @c.DocumentHashSha256
+                                @if (!string.IsNullOrWhiteSpace(c.SignedDeviceInfo))
+                                {
+                                    <div>Aparelho: @c.SignedDeviceInfo</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Novo / Atualização de Contrato -->
+            <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-base font-bold text-gray-800">
+                        @(updatingContractId.HasValue ? "Atualizar e Reenviar Contrato" : "Assinar ou Enviar Contrato")
+                    </h2>
+                    <button type="button" @onclick="GeneratePublicContractLink"
+                            class="text-xs text-blue-600 font-bold hover:underline flex items-center gap-1 cursor-pointer">
+                        <span>🔗</span> Enviar Link (Prazo @expirationDays dias)
+                    </button>
+                </div>
+
+                @if (updatingContractId.HasValue)
+                {
+                    <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between">
+                        <span>Editando contrato existente para nova assinatura.</span>
+                        <button type="button" @onclick="() => updatingContractId = null" class="font-bold underline cursor-pointer">Cancelar edição</button>
+                    </div>
+                }
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Modelo de Contrato</label>
+                        <select value="@selectedTemplateKey" @onchange="OnTemplateSelected" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold text-gray-800">
+                            @foreach (var kv in TemplateSlots)
+                            {
+                                <option value="@kv.Key">@kv.Value</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Validade do Link</label>
+                        <select @bind="expirationDays" class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold">
+                            <option value="3">3 dias</option>
+                            <option value="7">7 dias</option>
+                            <option value="15">15 dias</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Paciente / Aluno *</label>
+                    <select @bind="selectedPatientId" @bind:after="OnPatientChanged" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm">
+                        <option value="">Selecione um paciente...</option>
+                        @foreach (var p in patients)
+                        {
+                            <option value="@p.Id">@p.FullName</option>
+                        }
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Título do Contrato</label>
+                    <input @bind="title" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm font-semibold" />
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Cláusulas / Termos</label>
+                    <textarea @bind="contractBody" rows="6" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-xs leading-relaxed font-sans"></textarea>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Nome do Signatário *</label>
+                        <input @bind="signerName" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm" placeholder="Nome completo" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-gray-500 mb-1">CPF do Signatário</label>
+                        <input @bind="signerCpf" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm" placeholder="000.000.000-00" />
+                    </div>
+                </div>
+
+                <!-- P5 / TH2-20: Área de Assinatura + Botão de Tela Girada (Modo Paisagem) no Celular -->
+                <div class="space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label class="block text-xs font-bold uppercase text-gray-500">Assinatura Eletrônica *</label>
+                        <div class="flex items-center gap-2">
+                            <button type="button" @onclick="OpenLandscapeSignatureModalAsync"
+                                    class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold cursor-pointer">
+                                🔄 Girar Tela para Assinar
+                            </button>
+                            <button type="button" @onclick="ClearSignature" class="text-xs font-semibold text-red-600 hover:underline cursor-pointer">
+                                Limpar
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(capturedLandscapeSignature))
+                    {
+                        <div class="p-3 rounded-xl border-2 border-emerald-300 bg-emerald-50/40 space-y-2">
+                            <div class="flex items-center justify-between text-xs font-bold text-emerald-800">
+                                <span>✓ Assinatura capturada em tela cheia</span>
+                                <button type="button" @onclick="() => capturedLandscapeSignature = null" class="text-rose-600 hover:underline cursor-pointer">Refazer</button>
+                            </div>
+                            <img src="@capturedLandscapeSignature" class="h-24 mx-auto bg-white rounded-lg border border-slate-200 p-1" />
+                        </div>
+                    }
+                    else
+                    {
+                        <canvas id="contractSignatureCanvas" width="520" height="170"
+                                class="w-full h-40 border-2 border-dashed border-slate-300 rounded-xl sf-keep-white touch-none cursor-crosshair"
+                                style="background: #FFFFFF !important;"></canvas>
+                    }
+                </div>
+
+                <label class="flex items-start gap-2 text-xs text-slate-600 cursor-pointer">
+                    <input type="checkbox" @bind="acceptedLegalSign" class="mt-0.5 rounded text-blue-600" />
+                    <span>Declaro ciência de que esta assinatura eletrônica registra data/hora, IP, aparelho, localização (se autorizada) e código SHA-256 com validade jurídica (MP 2.200-2/2001 e Lei 14.063/2020).</span>
+                </label>
+
+                <button @onclick="SignContract" disabled="@(isSigning || !acceptedLegalSign)"
+                        class="w-full py-3 rounded-xl text-white font-bold text-sm shadow-sm cursor-pointer disabled:opacity-50 transition-all hover:opacity-90"
+                        style="background-color: var(--sf-primary);">
+                    @(isSigning ? "Coletando evidências e registrando..." : "✓ Confirmar e Registrar Assinatura")
+                </button>
+            </div>
+
+            <!-- Resumo Rápido dos Últimos Assinados -->
+            <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <h2 class="text-base font-bold text-gray-800">Últimos Contratos Assinados (@contracts.Count)</h2>
+                @if (!contracts.Any())
+                {
+                    <p class="text-sm text-gray-400 py-8 text-center">Nenhum contrato assinado ainda.</p>
+                }
+                else
+                {
+                    <div class="space-y-3 max-h-[600px] overflow-y-auto">
+                        @foreach (var c in contracts.Take(8))
+                        {
+                            <div class="p-4 rounded-xl border border-gray-200 space-y-2">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <div class="font-bold text-sm text-gray-900 truncate">@c.Title</div>
+                                        <div class="text-xs text-gray-500">@c.PatientName • @c.SignedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                                    </div>
+                                    <div class="flex items-center gap-1 shrink-0">
+                                        <button type="button" @onclick="() => LoadContractForUpdateAndResend(c)" class="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 text-[11px] font-bold cursor-pointer">↻ Reenviar</button>
+                                        <button type="button" @onclick="() => PrintContractPdf(c)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">PDF</button>
+                                    </div>
+                                </div>
+                                <img src="@c.SignatureDataUrl" class="h-12 border border-gray-200 rounded sf-keep-white p-1" style="background: #FFFFFF !important;" />
+                                <div class="text-[10px] font-mono text-gray-400 break-all">SHA-256: @c.DocumentHashSha256</div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<!-- P5 / TH2-20: Modal de Assinatura em Tela Cheia / Modo Paisagem (Com Limpar & Confirmar) -->
+@if (showLandscapeSignModal)
+{
+    <div class="fixed inset-0 z-[70] bg-slate-950/95 flex flex-col justify-between p-3 sm:p-5 select-none">
+        <div class="flex items-center justify-between text-white">
+            <div>
+                <h3 class="text-sm sm:text-base font-extrabold">✍️ Assine no espaço branco abaixo</h3>
+                <p class="text-[11px] text-slate-300">Gire o celular na horizontal para uma assinatura ainda mais confortável.</p>
+            </div>
+            <button type="button" @onclick="CloseLandscapeSignatureModalAsync" class="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer">
+                ✕ Fechar
+            </button>
+        </div>
+
+        <div class="flex-1 my-3 flex items-center justify-center">
+            <canvas id="landscapeSignatureCanvas" width="900" height="360"
+                    class="w-full h-full max-h-[65dvh] bg-white rounded-2xl border-4 border-dashed border-slate-400 touch-none cursor-crosshair sf-keep-white"
+                    style="background: #FFFFFF !important;"></canvas>
+        </div>
+
+        <div class="flex items-center justify-between gap-3">
+            <button type="button" @onclick="ClearLandscapeSignatureAsync"
+                    class="flex-1 py-3 rounded-xl bg-rose-600/20 border border-rose-400/50 text-rose-200 font-bold text-sm cursor-pointer">
+                🧹 Limpar Assinatura
+            </button>
+            <button type="button" @onclick="ConfirmLandscapeSignatureAsync"
+                    class="flex-[2] py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm shadow-lg cursor-pointer">
+                ✓ Confirmar Assinatura
+            </button>
+        </div>
+    </div>
+}
+
+@if (showPublicLinkModal)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 dark:border-slate-800 space-y-4">
+            <div class="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-slate-800">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl">✍️</span>
+                    <div>
+                        <h3 class="font-bold text-gray-900 dark:text-white text-sm">Link de Assinatura Online</h3>
+                        <p class="text-xs text-gray-500">Válido por @expirationDays dias • Lembrete sugerido em 48h</p>
+                    </div>
+                </div>
+                <button type="button" @onclick="() => showPublicLinkModal = false" class="text-gray-400 hover:text-gray-600 text-lg cursor-pointer">✕</button>
+            </div>
+            <div class="space-y-3">
+                <p class="text-xs text-gray-600 dark:text-gray-300">
+                    Envie o link abaixo para <strong>@signerName</strong> assinar no celular com registro completo de evidências.
+                </p>
+                <div class="flex gap-2">
+                    <input type="text" readonly value="@publicContractUrl" class="flex-1 bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl text-xs px-3 py-2 outline-none" />
+                    <button type="button" @onclick="CopyPublicLink" class="px-3.5 py-2 bg-gray-900 text-white rounded-xl text-xs font-bold cursor-pointer">Copiar</button>
+                </div>
+                <button type="button" @onclick="SendPublicContractWhatsApp" class="w-full py-2.5 bg-[#25D366] hover:bg-[#1fba59] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-sm">
+                    <span>💬</span> Enviar via WhatsApp
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery] public Guid? PatientId { get; set; }
+
+    private static readonly Dictionary<string, string> TemplateSlots = new()
+    {
+        ["pilates"] = "1. Pilates",
+        ["fisio"] = "2. Fisioterapia",
+        ["homecare"] = "3. Home Care",
+        ["services"] = "4. Serviços Gerais"
+    };
+
+    private string activeTab = "sign";
+    private List<PatientDto> patients = new();
+    private List<PatientContractDto> contracts = new();
+    private Dictionary<string, ContractTemplateDto> savedTemplates = new(StringComparer.OrdinalIgnoreCase);
+
+    private Guid? updatingContractId;
+    private string selectedPatientId = "";
+    private string selectedTemplateKey = "pilates";
+    private string title = "";
+    private string signerName = "";
+    private string? signerCpf = "";
+    private string contractBody = "";
+    private int expirationDays = 7;
+    private bool acceptedLegalSign = true;
+    private bool isSigning;
+
+    // Editor dos 4 modelos
+    private string editingTemplateKey = "pilates";
+    private string editingTemplateTitle = "";
+    private string editingTemplateBody = "";
+    private int editingTemplateDays = 7;
+    private bool isSavingTemplate = false;
+
+    // Assinatura em tela girada (paisagem)
+    private bool showLandscapeSignModal = false;
+    private string? capturedLandscapeSignature;
+
+    private bool showPublicLinkModal = false;
+    private string publicContractUrl = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var tPatients = PatientService.GetAllAsync();
+        var tContracts = LoadContracts();
+        var tTemplates = LoadTemplatesAsync();
+        await Task.WhenAll(tPatients, tContracts, tTemplates);
+
+        patients = await tPatients;
+        ApplyTemplateToSignForm("pilates");
+        SelectTemplateForEdit("pilates");
+
+        if (PatientId.HasValue && PatientId.Value != Guid.Empty)
+        {
+            selectedPatientId = PatientId.Value.ToString();
+            OnPatientChanged();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (activeTab == "sign" && string.IsNullOrWhiteSpace(capturedLandscapeSignature))
+        {
+            try { await JS.InvokeVoidAsync("signaturePad.init", "contractSignatureCanvas"); } catch { }
+        }
+        if (showLandscapeSignModal)
+        {
+            try { await JS.InvokeVoidAsync("signaturePad.init", "landscapeSignatureCanvas"); } catch { }
+        }
+    }
+
+    private async Task LoadTemplatesAsync()
+    {
+        try
+        {
+            var list = await Http.GetFromJsonAsync<List<ContractTemplateDto>>("api/compliance/contracts/templates") ?? new();
+            savedTemplates = list.ToDictionary(t => t.TemplateKey, t => t, StringComparer.OrdinalIgnoreCase);
+        }
+        catch { }
+    }
+
+    private (string Title, string Body, int Days) GetDefaultTemplateContent(string key) => key switch
+    {
+        "fisio" => (
+            "Contrato de Prestação de Serviços de Fisioterapia & Reabilitação",
+            "CLÁUSULA 1 - OBJETO: Sessões individuais de Fisioterapia Ortopédica/Funcional conforme avaliação clínica.\n\nCLÁUSULA 2 - REMARCAÇÕES: Avisar com no mínimo 12 horas de antecedência.\n\nCLÁUSULA 3 - PRIVACIDADE (LGPD): Dados protegidos conforme Lei 13.709/2018.",
+            7),
+        "homecare" => (
+            "Contrato de Atendimento Fisioterapêutico Domiciliar (Home Care)",
+            "CLÁUSULA 1 - ATENDIMENTO DOMICILIAR: Sessões prestadas no endereço do paciente com taxa de deslocamento combinada.\n\nCLÁUSULA 2 - CANCELAMENTO: Avisar antes da saída do profissional (mín. 6h).\n\nCLÁUSULA 3 - PRIVACIDADE (LGPD): Dados protegidos conforme Lei 13.709/2018.",
+            7),
+        "services" => (
+            "Termo de Prestação de Serviços & Adesão Geral",
+            "CLÁUSULA 1 - ADESÃO: Prestação de serviços de saúde e bem-estar conforme plano contratado.\n\nCLÁUSULA 2 - FREQUÊNCIA E PAGAMENTO: Mensalidades/pacotes pagos até o vencimento.\n\nCLÁUSULA 3 - LGPD: Consentimento para registro de prontuário e agenda.",
+            7),
+        _ => (
+            "Contrato de Prestação de Serviços e Aulas de Pilates",
+            "CLÁUSULA 1 - OBJETO: Aulas de Pilates supervisionadas por profissional habilitado.\n\nCLÁUSULA 2 - REPOSIÇÕES E FALTAS: Avisar com no mínimo 12 horas de antecedência para direito à reposição.\n\nCLÁUSULA 3 - PRIVACIDADE (LGPD): Dados tratados exclusivamente para gestão clínica.",
+            7)
+    };
+
+    private void ApplyTemplateToSignForm(string key)
+    {
+        selectedTemplateKey = key;
+        if (savedTemplates.TryGetValue(key, out var custom))
+        {
+            title = custom.Title;
+            contractBody = custom.Body;
+            expirationDays = custom.DefaultExpirationDays;
+        }
+        else
+        {
+            var def = GetDefaultTemplateContent(key);
+            title = def.Title;
+            contractBody = def.Body;
+            expirationDays = def.Days;
+        }
+    }
+
+    private void SelectTemplateForEdit(string key)
+    {
+        editingTemplateKey = key;
+        if (savedTemplates.TryGetValue(key, out var custom))
+        {
+            editingTemplateTitle = custom.Title;
+            editingTemplateBody = custom.Body;
+            editingTemplateDays = custom.DefaultExpirationDays;
+        }
+        else
+        {
+            var def = GetDefaultTemplateContent(key);
+            editingTemplateTitle = def.Title;
+            editingTemplateBody = def.Body;
+            editingTemplateDays = def.Days;
+        }
+    }
+
+    private async Task SaveContractTemplateAsync()
+    {
+        isSavingTemplate = true;
+        try
+        {
+            var resp = await Http.PutAsJsonAsync("api/compliance/contracts/templates", new SaveContractTemplateRequest
+            {
+                TemplateKey = editingTemplateKey,
+                Title = editingTemplateTitle,
+                Body = editingTemplateBody,
+                DefaultExpirationDays = editingTemplateDays
+            });
+            if (resp.IsSuccessStatusCode)
+            {
+                await LoadTemplatesAsync();
+                if (selectedTemplateKey == editingTemplateKey) ApplyTemplateToSignForm(editingTemplateKey);
+                Snackbar.Add("Modelo de contrato salvo com sucesso!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Não foi possível salvar o modelo.", Severity.Error);
+            }
+        }
+        finally
+        {
+            isSavingTemplate = false;
+        }
+    }
+
+    private void OnTemplateSelected(ChangeEventArgs e)
+    {
+        ApplyTemplateToSignForm(e.Value?.ToString() ?? "pilates");
+    }
+
+    private void OnPatientChanged()
+    {
+        if (Guid.TryParse(selectedPatientId, out var pid))
+        {
+            var p = patients.FirstOrDefault(x => x.Id == pid);
+            if (p != null)
+            {
+                signerName = p.FullName;
+                signerCpf = p.CPF ?? "";
+            }
+        }
+    }
+
+    private void LoadContractForUpdateAndResend(PatientContractDto c)
+    {
+        updatingContractId = c.Id;
+        selectedPatientId = c.PatientId.ToString();
+        title = c.Title;
+        contractBody = c.ContractBody;
+        signerName = c.SignerName;
+        signerCpf = c.SignerCpf ?? "";
+        capturedLandscapeSignature = null;
+        activeTab = "sign";
+        Snackbar.Add("Contrato carregado! Edite o texto, gere o link ou colete a nova assinatura.", Severity.Info);
+    }
+
+    private async Task OpenLandscapeSignatureModalAsync()
+    {
+        showLandscapeSignModal = true;
+        StateHasChanged();
+        try
+        {
+            await JS.InvokeAsync<bool>("signaturePad.lockLandscape");
+            await Task.Delay(120);
+            await JS.InvokeVoidAsync("signaturePad.init", "landscapeSignatureCanvas");
+        }
+        catch { }
+    }
+
+    private async Task ClearLandscapeSignatureAsync()
+    {
+        try { await JS.InvokeVoidAsync("signaturePad.clear", "landscapeSignatureCanvas"); } catch { }
+    }
+
+    private async Task ConfirmLandscapeSignatureAsync()
+    {
+        var dataUrl = await JS.InvokeAsync<string>("signaturePad.getDataUrl", "landscapeSignatureCanvas");
+        if (string.IsNullOrWhiteSpace(dataUrl))
+        {
+            Snackbar.Add("Por favor, faça sua assinatura na área branca antes de confirmar.", Severity.Warning);
+            return;
+        }
+        capturedLandscapeSignature = dataUrl;
+        await CloseLandscapeSignatureModalAsync();
+        Snackbar.Add("Assinatura confirmada! Agora clique em 'Confirmar e Registrar Assinatura'.", Severity.Success);
+    }
+
+    private async Task CloseLandscapeSignatureModalAsync()
+    {
+        showLandscapeSignModal = false;
+        try { await JS.InvokeVoidAsync("signaturePad.unlockOrientation"); } catch { }
+    }
+
+    private async Task LoadContracts()
+    {
+        try { contracts = await Http.GetFromJsonAsync<List<PatientContractDto>>("api/compliance/contracts") ?? new(); } catch { }
+    }
+
+    private async Task ClearSignature()
+    {
+        capturedLandscapeSignature = null;
+        try { await JS.InvokeVoidAsync("signaturePad.clear", "contractSignatureCanvas"); } catch { }
+    }
+
+    private async Task SignContract()
+    {
+        if (!Guid.TryParse(selectedPatientId, out var patientId))
+        {
+            Snackbar.Add("Selecione um paciente.", Severity.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(signerName))
+        {
+            Snackbar.Add("Informe o nome do signatário.", Severity.Warning);
+            return;
+        }
+
+        var signatureDataUrl = !string.IsNullOrWhiteSpace(capturedLandscapeSignature)
+            ? capturedLandscapeSignature
+            : await JS.InvokeAsync<string>("signaturePad.getDataUrl", "contractSignatureCanvas");
+
+        if (string.IsNullOrWhiteSpace(signatureDataUrl))
+        {
+            Snackbar.Add("Desenhe a assinatura na área indicada (ou use 'Girar Tela para Assinar').", Severity.Warning);
+            return;
+        }
+
+        isSigning = true;
+        try
+        {
+            EvidencePayload? ev = null;
+            try { ev = await JS.InvokeAsync<EvidencePayload>("signaturePad.collectEvidence"); } catch { }
+
+            var resp = await Http.PostAsJsonAsync("api/compliance/contracts/sign", new SignContractRequest
+            {
+                ExistingContractId = updatingContractId,
+                PatientId = patientId,
+                Title = title,
+                ContractBody = contractBody,
+                SignerName = signerName,
+                SignerCpf = signerCpf,
+                SignatureDataUrl = signatureDataUrl,
+                DeviceInfo = ev?.DeviceInfo,
+                Latitude = ev?.Latitude,
+                Longitude = ev?.Longitude,
+                LocationConsentStatus = ev?.LocationConsentStatus ?? "Unavailable",
+                TemplateKey = selectedTemplateKey,
+                ExpirationDays = expirationDays
+            });
+
+            if (resp.IsSuccessStatusCode)
+            {
+                updatingContractId = null;
+                capturedLandscapeSignature = null;
+                await ClearSignature();
+                await LoadContracts();
+                Snackbar.Add("Contrato assinado! Recomendamos baixar e salvar o PDF no seu arquivo seguro.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Erro ao registrar assinatura.", Severity.Error);
+            }
+        }
+        finally
+        {
+            isSigning = false;
+        }
+    }
+
+    private async Task GeneratePublicContractLink()
+    {
+        if (!Guid.TryParse(selectedPatientId, out var patientId))
+        {
+            Snackbar.Add("Selecione um paciente primeiro para gerar o link.", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            var resp = await Http.PostAsJsonAsync("api/compliance/contracts/create-link", new CreatePublicContractLinkRequest
+            {
+                PatientId = patientId,
+                TemplateKey = selectedTemplateKey,
+                Title = title,
+                Body = contractBody,
+                ExpirationDays = expirationDays
+            });
+
+            if (resp.IsSuccessStatusCode)
+            {
+                var created = await resp.Content.ReadFromJsonAsync<PublicContractLinkDto>();
+                if (created != null && !string.IsNullOrWhiteSpace(created.PublicToken))
+                {
+                    var baseUrl = NavigationManager.BaseUri.TrimEnd('/');
+                    publicContractUrl = $"{baseUrl}/contrato-publico/{created.PublicToken}";
+                    showPublicLinkModal = true;
+                    return;
+                }
+            }
+            Snackbar.Add("Não foi possível gerar o link público do contrato.", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar link público: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task CopyPublicLink()
+    {
+        await JS.InvokeAsync<bool>("copyTextToClipboard", publicContractUrl);
+        Snackbar.Add("Link do contrato copiado!", Severity.Success);
+    }
+
+    private async Task SendPublicContractWhatsApp()
+    {
+        var msg = $"Olá {signerName}! Segue o link do seu *{title}* para leitura e assinatura digital (válido por {expirationDays} dias):\n{publicContractUrl}";
+        await JS.InvokeVoidAsync("open", $"https://api.whatsapp.com/send?text={Uri.EscapeDataString(msg)}", "_blank");
+    }
+
+    private async Task PrintContractPdf(PatientContractDto c)
+    {
+        var gpsText = (c.SignedLatitude.HasValue && c.SignedLongitude.HasValue)
+            ? $"{c.SignedLatitude.Value:F5}, {c.SignedLongitude.Value:F5} (Consentido)"
+            : (c.LocationConsentStatus ?? "Não informada");
+
+        var sb = new System.Text.StringBuilder();
+        sb.Append("<div style='font-family: Arial, sans-serif; padding: 24px; max-width: 760px; margin: auto; color: #1e293b;'>");
+        sb.Append($"<h1 style='font-size: 20px; border-bottom: 2px solid #0f172a; padding-bottom: 8px;'>{System.Net.WebUtility.HtmlEncode(c.Title)}</h1>");
+        sb.Append($"<p style='font-size: 13px; color: #475569;'><strong>Paciente:</strong> {System.Net.WebUtility.HtmlEncode(c.PatientName)} | <strong>Signatário:</strong> {System.Net.WebUtility.HtmlEncode(c.SignerName)} | <strong>CPF:</strong> {System.Net.WebUtility.HtmlEncode(c.SignerCpf ?? "-")}</p>");
+        sb.Append($"<div style='white-space: pre-wrap; font-size: 13px; line-height: 1.65; margin: 20px 0; padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px;'>{System.Net.WebUtility.HtmlEncode(c.ContractBody)}</div>");
+        sb.Append("<div style='margin-top: 24px; padding: 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc;'>");
+        sb.Append("<h3 style='margin: 0 0 8px 0; font-size: 13px; text-transform: uppercase;'>Certificado de Evidências de Assinatura Eletrônica (MP 2.200-2/2001 &amp; Lei 14.063/2020)</h3>");
+        sb.Append($"<img src='{c.SignatureDataUrl}' style='height: 75px; background: #fff; border: 1px solid #cbd5e1; padding: 4px; border-radius: 6px; margin-bottom: 10px;' />");
+        sb.Append($"<p style='font-size: 11px; margin: 3px 0;'><strong>Data/Hora (UTC):</strong> {c.SignedAt:dd/MM/yyyy HH:mm:ss} UTC ({c.SignedAt.ToLocalTime():dd/MM/yyyy HH:mm:ss} local)</p>");
+        sb.Append($"<p style='font-size: 11px; margin: 3px 0;'><strong>Endereço IP:</strong> {System.Net.WebUtility.HtmlEncode(c.SignedIp ?? "-")}</p>");
+        sb.Append($"<p style='font-size: 11px; margin: 3px 0;'><strong>Dispositivo / Tela:</strong> {System.Net.WebUtility.HtmlEncode(c.SignedDeviceInfo ?? "-")}</p>");
+        sb.Append($"<p style='font-size: 11px; margin: 3px 0;'><strong>Navegador:</strong> {System.Net.WebUtility.HtmlEncode(c.SignedUserAgent ?? "-")}</p>");
+        sb.Append($"<p style='font-size: 11px; margin: 3px 0;'><strong>Geolocalização:</strong> {System.Net.WebUtility.HtmlEncode(gpsText)}</p>");
+        sb.Append($"<p style='font-size: 10px; font-family: monospace; word-break: break-all; margin: 6px 0 0 0;'><strong>Hash SHA-256:</strong> {c.DocumentHashSha256}</p>");
+        sb.Append("</div>");
+        sb.Append("<p style='font-size: 10px; color: #64748b; margin-top: 16px; text-align: center;'>A guarda legal deste documento (5 anos) é de responsabilidade exclusiva do profissional/clínica. Armazene este PDF em seu backup seguro.</p>");
+        sb.Append("</div>");
+        var html = sb.ToString();
+
+        await JS.InvokeVoidAsync("generateReceiptPdf", html, $"Contrato_{c.PatientName.Replace(" ", "_")}_{c.SignedAt:yyyyMMdd}.pdf");
+    }
+
+    private class EvidencePayload
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("deviceInfo")]
+        public string? DeviceInfo { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("latitude")]
+        public double? Latitude { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("longitude")]
+        public double? Longitude { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("locationConsentStatus")]
+        public string? LocationConsentStatus { get; set; }
+    }
+}

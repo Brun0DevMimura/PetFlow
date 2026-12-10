@@ -1,0 +1,117 @@
+@using PetFlow.Shared.DTOs.System
+
+<div class="bg-slate-900 bg-gradient-to-r from-slate-900 to-indigo-950 text-white rounded-3xl p-5 shadow-sm border border-slate-800">
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+        <div class="flex items-center gap-2 flex-wrap">
+            <span class="w-2.5 h-2.5 rounded-full @(Telemetry != null ? "bg-emerald-400 animate-ping" : "bg-amber-400 animate-pulse")"></span>
+            <h2 class="text-sm font-bold text-slate-100 uppercase tracking-wider flex items-center gap-2 flex-wrap">
+                <span>Telemetria do Servidor &amp; Banco</span>
+                <span class="text-[10px] text-slate-400 font-normal">(@(Telemetry?.EnvironmentName ?? "Carregando..."))</span>
+                @if (!string.IsNullOrEmpty(Telemetry?.DbVersion))
+                {
+                    <span class="text-[10px] bg-white/10 text-indigo-300 px-2 py-0.5 rounded-md font-mono normal-case">
+                        MySQL @Telemetry.DbVersion
+                    </span>
+                }
+            </h2>
+        </div>
+        <div class="flex items-center gap-3">
+            <span class="text-[11px] text-slate-400 font-mono">
+                Atualizado: @(Telemetry != null ? Telemetry.CheckedAt.ToLocalTime().ToString("HH:mm:ss") : (IsLoading ? "sincronizando..." : "-"))
+            </span>
+            <button @onclick="OnRefresh" disabled="@IsLoading" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition-colors cursor-pointer disabled:opacity-50" title="Atualizar Telemetria">
+                @if (IsLoading)
+                {
+                    <div class="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white/20 border-t-white"></div>
+                }
+                else
+                {
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                }
+            </button>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2.5">
+        <!-- TH2-18: CPU -->
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+            <p class="text-[10px] text-slate-400 uppercase font-medium">CPU (@(Telemetry?.CpuCores ?? 0) núcleos)</p>
+            <div class="flex items-baseline gap-1 mt-0.5">
+                <span class="text-lg font-black @((Telemetry?.CpuUsagePercent ?? 0) > 80 ? "text-rose-400" : "text-emerald-400")">
+                    @(IsLoading && Telemetry == null ? "..." : $"{Telemetry?.CpuUsagePercent:F1}%")
+                </span>
+            </div>
+        </div>
+
+        <!-- TH2-18: Memória RAM -->
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+            <p class="text-[10px] text-slate-400 uppercase font-medium">Memória RAM</p>
+            <div class="text-sm font-black @((Telemetry?.RamUsagePercent ?? 0) > 85 ? "text-rose-400" : "text-indigo-300") mt-1 truncate" title="@Telemetry?.RamUsageFormatted">
+                @(IsLoading && Telemetry == null ? "..." : (Telemetry?.RamUsageFormatted ?? "-"))
+            </div>
+            <div class="text-[10px] text-slate-400">@(Telemetry?.RamUsagePercent.ToString("F0") ?? "0")% em uso</div>
+        </div>
+
+        <!-- TH2-18: Disco -->
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+            <p class="text-[10px] text-slate-400 uppercase font-medium">Disco</p>
+            <div class="text-sm font-black @((Telemetry?.DiskUsagePercent ?? 0) > 85 ? "text-rose-400" : "text-cyan-300") mt-1 truncate" title="@Telemetry?.DiskUsageFormatted">
+                @(IsLoading && Telemetry == null ? "..." : (Telemetry?.DiskUsageFormatted ?? "-"))
+            </div>
+            <div class="text-[10px] text-slate-400">@(Telemetry?.DiskUsagePercent.ToString("F0") ?? "0")% ocupado</div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+            <p class="text-[10px] text-slate-400 uppercase font-medium">Ping Banco</p>
+            <div class="flex items-baseline gap-1 mt-0.5">
+                <span class="text-lg font-black @((Telemetry?.DbPingMs ?? 0) < 50 ? "text-emerald-400" : "text-amber-400")">
+                    @(IsLoading && Telemetry == null ? "..." : (Telemetry?.DbPingMs ?? 1).ToString())
+                </span>
+                <span class="text-[10px] text-slate-400">ms</span>
+            </div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+            <p class="text-[10px] text-slate-400 uppercase font-medium">Conexões DB</p>
+            <div class="flex items-baseline gap-1 mt-0.5">
+                <span class="text-lg font-black text-slate-100">@(IsLoading && Telemetry == null ? "..." : (Telemetry?.DbActiveConnections ?? 1).ToString())</span>
+                <span class="text-[10px] text-slate-400">ativas</span>
+            </div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+            <p class="text-[10px] text-slate-400 uppercase font-medium">Tamanho DB</p>
+            <div class="text-base font-black text-slate-100 mt-1 truncate">
+                @(IsLoading && Telemetry == null ? "..." : (Telemetry?.DbSizeFormatted ?? "0 MB"))
+            </div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+            <p class="text-[10px] text-slate-400 uppercase font-medium">Memória API</p>
+            <div class="text-base font-black text-indigo-300 mt-1 truncate">
+                @(IsLoading && Telemetry == null ? "..." : (Telemetry?.MemoryUsageFormatted ?? "0 MB"))
+            </div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+            <p class="text-[10px] text-slate-400 uppercase font-medium">Tempo Ativo</p>
+            <div class="text-base font-black text-slate-100 mt-1 truncate">
+                @(IsLoading && Telemetry == null ? "..." : (Telemetry?.ProcessUptimeFormatted ?? "0m"))
+            </div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3 col-span-2 sm:col-span-1">
+            <p class="text-[10px] text-slate-400 uppercase font-medium">Volume Global</p>
+            <div class="text-[11px] font-bold text-slate-200 mt-1 space-y-0.5">
+                <div>👥 @(Telemetry?.TotalPatientsCount ?? 0) pac.</div>
+                <div>📅 @(Telemetry?.TotalAppointmentsCount ?? 0) atend.</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public SystemHealthDto? Telemetry { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+}

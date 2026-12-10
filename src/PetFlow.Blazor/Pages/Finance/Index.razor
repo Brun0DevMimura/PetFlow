@@ -1,0 +1,1371 @@
+@page "/finance"
+@page "/financeiro"
+@using PetFlow.Shared.DTOs.Plans
+@using PetFlow.Shared.DTOs.Payments
+@using PetFlow.Blazor.Components.UI
+@using PetFlow.Blazor.Components.Finance
+@inject IPlanService PlanService
+@inject IPaymentService PaymentService
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject ClientSettingsService SettingsService
+
+<PageTitle>Financeiro</PageTitle>
+
+<div class="max-w-7xl 2xl:max-w-[1600px] mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-4 sm:space-y-6">
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
+        <div>
+            <h1 class="text-xl sm:text-2xl font-bold text-gray-800 tracking-tight">Financeiro</h1>
+            <p class="text-gray-500 text-xs sm:text-sm">Gerencie planos, pacotes e mensalidades</p>
+        </div>
+        <div class="flex gap-2 w-full sm:w-auto">
+            @if (activeTab == "plans")
+            {
+                <button @onclick="OpenCreatePlanModal" class="flex-1 sm:flex-none justify-center text-white font-semibold px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-sm cursor-pointer hover:opacity-90" style="background-color: var(--sf-primary);">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                    </svg>
+                    Novo Plano
+                </button>
+            }
+            else
+            {
+                <button @onclick="GenerateMonthlyPayments" class="flex-1 sm:flex-none justify-center text-white font-semibold px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-sm cursor-pointer hover:opacity-90" style="background-color: var(--sf-primary);" title="Gerar mensalidades pendentes para planos ativos">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    Gerar Mensalidades
+                </button>
+            }
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <!-- P8 / TH2-21: Abas Fixas (sticky) -->
+    <div class="sticky top-[52px] sm:top-[58px] z-20 backdrop-blur-md border-b border-gray-200 overflow-x-auto whitespace-nowrap scrollbar-hide -mx-3 px-3 sm:mx-0 sm:px-2 rounded-t-xl"
+         style="background: color-mix(in srgb, var(--sf-surface) 94%, transparent);">
+        <nav class="-mb-px flex space-x-6 sm:space-x-8">
+            <button @onclick='() => SetTab("payments")' class='@(activeTab == "payments" ? "border-blue-500 text-blue-600" : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300") whitespace-nowrap py-4 px-1 border-b-2 font-semibold text-sm transition-colors cursor-pointer'>
+                Recebimentos do Mês
+            </button>
+            <button @onclick='() => SetTab("plans")' class='@(activeTab == "plans" ? "border-blue-500 text-blue-600" : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300") whitespace-nowrap py-4 px-1 border-b-2 font-semibold text-sm transition-colors flex items-center gap-2 cursor-pointer'>
+                <span>Cadastro de Planos</span>
+                @if (plans.Count > 0)
+                {
+                    <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-600">@plans.Count</span>
+                }
+            </button>
+            <button @onclick='() => SetTab("products")' class='@(activeTab == "products" ? "border-blue-500 text-blue-600" : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300") whitespace-nowrap py-4 px-1 border-b-2 font-semibold text-sm transition-colors cursor-pointer'>
+                Produtos & Estoque
+            </button>
+            <button @onclick='() => SetTab("pdv")' class='@(activeTab == "pdv" ? "border-emerald-500 text-emerald-600" : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300") whitespace-nowrap py-4 px-1 border-b-2 font-semibold text-sm transition-colors cursor-pointer'>
+                Nova Venda (PDV)
+            </button>
+        </nav>
+    </div>
+
+    @if (activeTab == "plans")
+    {
+        <!-- KPIs de Planos (FIN-01) -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+                <div class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total de Planos</div>
+                <div class="text-xl sm:text-2xl font-black text-gray-900 mt-1">@plans.Count</div>
+                <div class="text-xs text-gray-400 mt-0.5">@plans.Count(p => !p.Active) inativo(s)</div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+                <div class="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">Planos Ativos</div>
+                <div class="text-xl sm:text-2xl font-black text-emerald-600 mt-1">@plans.Count(p => p.Active)</div>
+                <div class="text-xs text-gray-400 mt-0.5">Disponíveis p/ matrícula</div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+                <div class="text-[11px] font-bold text-blue-600 uppercase tracking-wider">@SettingsService.GetPatientLabel(true) Vinculados</div>
+                <div class="text-xl sm:text-2xl font-black text-blue-600 mt-1">@plans.Sum(p => p.ActiveStudentsCount)</div>
+                <div class="text-xs text-gray-400 mt-0.5">Vínculos ativos no estúdio</div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+                <div class="text-[11px] font-bold text-purple-600 uppercase tracking-wider">Receita Prevista (Planos)</div>
+                <div class="text-xl sm:text-2xl font-black text-purple-600 mt-1">@GetEstimatedPlansRevenue().ToString("C")</div>
+                <div class="text-xs text-gray-400 mt-0.5">Baseada nos vínculos ativos</div>
+            </div>
+        </div>
+
+        <!-- Barra de Busca e Filtros de Planos -->
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div class="relative flex-1 max-w-md">
+                <svg class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input type="text"
+                       @bind="planSearchTerm"
+                       @bind:event="oninput"
+                       placeholder="Buscar plano por nome ou descrição..."
+                       class="w-full pl-10 pr-8 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none" />
+                @if (!string.IsNullOrEmpty(planSearchTerm))
+                {
+                    <button @onclick='() => planSearchTerm = ""' class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs">✕</button>
+                }
+            </div>
+
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-hide text-xs">
+                <button @onclick='() => planFilter = "all"' class='px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap cursor-pointer @(planFilter == "all" ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200")'>
+                    Todos (@plans.Count)
+                </button>
+                <button @onclick='() => planFilter = "active"' class='px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap cursor-pointer @(planFilter == "active" ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100")'>
+                    Ativos (@plans.Count(p => p.Active))
+                </button>
+                <button @onclick='() => planFilter = "inactive"' class='px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap cursor-pointer @(planFilter == "inactive" ? "bg-gray-700 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200")'>
+                    Inativos (@plans.Count(p => !p.Active))
+                </button>
+                <button @onclick='() => planFilter = "Monthly"' class='px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap cursor-pointer @(planFilter == "Monthly" ? "bg-blue-600 text-white" : "bg-blue-50 text-blue-700 hover:bg-blue-100")'>
+                    Mensais (@plans.Count(p => p.Type == "Monthly"))
+                </button>
+                <button @onclick='() => planFilter = "Package"' class='px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap cursor-pointer @(planFilter == "Package" ? "bg-purple-600 text-white" : "bg-purple-50 text-purple-700 hover:bg-purple-100")'>
+                    Pacotes (@plans.Count(p => p.Type == "Package"))
+                </button>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+            @if (isLoading)
+            {
+                <div class="flex justify-center p-12">
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                </div>
+            }
+            else if (!FilteredPlans.Any())
+            {
+                <div class="p-12 text-center">
+                    <div class="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                        <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                    </div>
+                    <h3 class="text-base font-bold text-gray-900">Nenhum plano encontrado</h3>
+                    <p class="text-xs sm:text-sm text-gray-500 mt-1 mb-4">Crie planos mensais, pacotes de sessões ou atendimentos avulsos para vincular aos seus @SettingsService.GetPatientLabel(true).ToLower().</p>
+                    <button @onclick="OpenCreatePlanModal" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm rounded-xl transition-colors cursor-pointer">
+                        + Criar Primeiro Plano
+                    </button>
+                </div>
+            }
+            else
+            {
+                <!-- Tabela Desktop -->
+                <div class="hidden md:block overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Plano & Descrição</th>
+                                <th class="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Modalidade & Sessões</th>
+                                <th class="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Valor Padrão</th>
+                                <th class="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Vínculos Ativos</th>
+                                <th class="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
+                                <th class="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-100">
+                            @foreach (var plan in FilteredPlans)
+                            {
+                                <tr class="hover:bg-gray-50/80 transition-colors @(!plan.Active ? "opacity-60 bg-gray-50/40" : "")">
+                                    <td class="px-6 py-4">
+                                        <div class="text-sm font-bold text-gray-900">@plan.Name</div>
+                                        @if (!string.IsNullOrWhiteSpace(plan.Description))
+                                        {
+                                            <div class="text-xs text-gray-500 truncate max-w-xs mt-0.5" title="@plan.Description">@plan.Description</div>
+                                        }
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="flex items-center gap-2">
+                                            <span class="px-2.5 py-0.5 text-xs font-bold rounded-lg @GetPlanTypeBadgeClass(plan.Type)">
+                                                @GetPlanTypeLabel(plan.Type)
+                                            </span>
+                                            @if (plan.DefaultSessionsCount.HasValue && plan.DefaultSessionsCount.Value > 0)
+                                            {
+                                                <span class="text-xs text-gray-600 font-medium">
+                                                    • @plan.DefaultSessionsCount @(plan.Type == "Monthly" ? "sessões/mês" : "sessões")
+                                                </span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <span class="text-sm text-gray-900 font-black">@plan.Price.ToString("C")</span>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <button type="button" @onclick="() => OpenPlanStudentsModal(plan)"
+                                                title="Ver alunos vinculados, propagar reajuste ou migrar em massa (FIN-05)"
+                                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors @(plan.ActiveStudentsCount > 0 ? "bg-blue-50 text-blue-700 hover:bg-blue-100" : "bg-gray-100 text-gray-500 hover:bg-gray-200")">
+                                            <span>👥 @plan.ActiveStudentsCount</span>
+                                            <span>@(plan.ActiveStudentsCount == 1 ? "aluno" : "alunos")</span>
+                                        </button>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        @if (plan.Active)
+                                        {
+                                            <span class="px-2.5 py-1 inline-flex text-xs font-bold rounded-full bg-emerald-100 text-emerald-800">Ativo</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="px-2.5 py-1 inline-flex text-xs font-bold rounded-full bg-gray-200 text-gray-700">Inativo</span>
+                                        }
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                        <div class="flex justify-end items-center gap-1.5">
+                                            <button @onclick="() => OpenEditPlanModal(plan)" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer" title="Editar Plano">
+                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                                </svg>
+                                            </button>
+                                            <button @onclick="() => TogglePlanStatus(plan)" class="p-1.5 @(plan.Active ? "text-amber-600 hover:bg-amber-50" : "text-emerald-600 hover:bg-emerald-50") rounded-lg transition-colors cursor-pointer" title="@(plan.Active ? "Desativar Plano" : "Reativar Plano")">
+                                                @if (plan.Active)
+                                                {
+                                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                                                    </svg>
+                                                }
+                                                else
+                                                {
+                                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                                                    </svg>
+                                                }
+                                            </button>
+                                            <button @onclick="() => Delete(plan.Id)" class="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer" title="Excluir Plano">
+                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                </svg>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Cards Mobile (< md) -->
+                <div class="md:hidden divide-y divide-gray-100">
+                    @foreach (var plan in FilteredPlans)
+                    {
+                        <div class="p-4 space-y-3 @(!plan.Active ? "opacity-65 bg-gray-50/50" : "")">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <h4 class="text-sm font-bold text-gray-900">@plan.Name</h4>
+                                        <span class="px-2 py-0.5 text-[10px] font-bold rounded-md @GetPlanTypeBadgeClass(plan.Type)">
+                                            @GetPlanTypeLabel(plan.Type)
+                                        </span>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(plan.Description))
+                                    {
+                                        <p class="text-xs text-gray-500 mt-1">@plan.Description</p>
+                                    }
+                                </div>
+                                <span class="px-2 py-0.5 text-[10px] font-bold rounded-full @(plan.Active ? "bg-emerald-100 text-emerald-800" : "bg-gray-200 text-gray-700")">
+                                    @(plan.Active ? "Ativo" : "Inativo")
+                                </span>
+                            </div>
+
+                            <div class="flex items-center justify-between pt-1">
+                                <div>
+                                    <span class="text-base font-black text-gray-900">@plan.Price.ToString("C")</span>
+                                    @if (plan.DefaultSessionsCount.HasValue && plan.DefaultSessionsCount.Value > 0)
+                                    {
+                                        <span class="text-xs text-gray-500 ml-1.5">• @plan.DefaultSessionsCount sessões</span>
+                                    }
+                                </div>
+                                <button type="button" @onclick="() => OpenPlanStudentsModal(plan)"
+                                        class="text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-md cursor-pointer">
+                                    👥 @plan.ActiveStudentsCount @(plan.ActiveStudentsCount == 1 ? "aluno" : "alunos")
+                                </button>
+                            </div>
+
+                            <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                                <button @onclick="() => OpenEditPlanModal(plan)" class="px-3 py-1.5 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold">
+                                    Editar
+                                </button>
+                                <button @onclick="() => TogglePlanStatus(plan)" class="px-3 py-1.5 @(plan.Active ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700") rounded-lg text-xs font-bold">
+                                    @(plan.Active ? "Desativar" : "Reativar")
+                                </button>
+                                <button @onclick="() => Delete(plan.Id)" class="px-3 py-1.5 bg-red-50 text-red-700 rounded-lg text-xs font-bold">
+                                    Excluir
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+    else if (activeTab == "products")
+    {
+        <ProductsStockTab />
+    }
+    else if (activeTab == "pdv")
+    {
+        <QuickSalePdvTab OnSaleCompleted="HandlePdvSaleCompleted" />
+    }
+    else
+    {
+        <!-- FIN-04: Chips de filtro rápido por categoria -->
+        <div class="flex flex-wrap items-center gap-1.5 text-xs mb-2">
+            <button @onclick='() => paymentCategoryFilter = "all"' class='px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-colors @(paymentCategoryFilter == "all" ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200")'>
+                Todos (@payments.Count)
+            </button>
+            <button @onclick='() => paymentCategoryFilter = "Plan"' class='px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-colors @(paymentCategoryFilter == "Plan" ? "bg-blue-600 text-white" : "bg-blue-50 text-blue-700 hover:bg-blue-100")'>
+                Planos/Mensalidades (@payments.Count(p => p.Category == "Plan"))
+            </button>
+            <button @onclick='() => paymentCategoryFilter = "SingleService"' class='px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-colors @(paymentCategoryFilter == "SingleService" ? "bg-purple-600 text-white" : "bg-purple-50 text-purple-700 hover:bg-purple-100")'>
+                Serviços Avulsos (@payments.Count(p => p.Category == "SingleService"))
+            </button>
+            <button @onclick='() => paymentCategoryFilter = "Product"' class='px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-colors @(paymentCategoryFilter == "Product" ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100")'>
+                Produtos (@payments.Count(p => p.Category == "Product"))
+            </button>
+        </div>
+
+        <!-- Filters for Payments -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col md:flex-row gap-4">
+            <div class="relative flex-1">
+                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <svg class="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                </div>
+                <input type="text" 
+                       @bind="paymentSearchTerm" 
+                       @bind:event="oninput"
+                       placeholder="Buscar por paciente ou plano..." 
+                       class="block w-full pl-10 pr-3 py-2 border border-gray-200 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm" />
+            </div>
+            <div class="w-full md:w-48">
+                <select @bind="paymentStatusFilter" class="block w-full py-2 px-3 border border-gray-200 bg-white rounded-lg focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-sm">
+                    <option value="all">Todos os Status</option>
+                    <option value="Pending">Pendentes</option>
+                    <option value="Overdue">Vencidos</option>
+                    <option value="Paid">Pagos</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-md overflow-x-auto">
+            @if (isLoadingPayments)
+            {
+                <div class="flex justify-center p-8">
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                </div>
+            }
+            else if (!FilteredPayments.Any())
+            {
+                <div class="p-8 text-center text-gray-500">
+                    Nenhuma mensalidade encontrada com os filtros aplicados.
+                </div>
+            }
+            else
+            {
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-4 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Paciente / Plano</th>
+                            <th class="hidden sm:table-cell px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Vencimento</th>
+                            <th class="px-4 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Valor</th>
+                            <th class="hidden md:table-cell px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                            <th class="px-4 sm:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @foreach (var payment in FilteredPayments)
+                        {
+                            <tr class="hover:bg-gray-50">
+                                <td class="px-4 sm:px-6 py-4 whitespace-nowrap">
+                                    <div class="text-sm font-medium text-gray-900">@payment.PatientName</div>
+                                    <div class="text-xs text-gray-500">@payment.PlanName</div>
+                                    <div class="sm:hidden text-[10px] text-gray-400 mt-0.5">Vence: @payment.DueDate.ToString("dd/MM")</div>
+                                </td>
+                                <td class="hidden sm:table-cell px-6 py-4 whitespace-nowrap">
+                                    <div class="text-sm text-gray-900">@payment.DueDate.ToString("dd/MM/yyyy")</div>
+                                </td>
+                                <td class="px-4 sm:px-6 py-4 whitespace-nowrap">
+                                    <div class="text-sm text-gray-900 font-bold">@payment.Amount.ToString("C")</div>
+                                    <div class="md:hidden mt-1">
+                                        <span class="px-2 inline-flex text-[10px] leading-4 font-semibold rounded-full @(GetStatusClass(payment.Status))">
+                                            @(GetStatusLabel(payment.Status))
+                                        </span>
+                                    </div>
+                                </td>
+                                <td class="hidden md:table-cell px-6 py-4 whitespace-nowrap">
+                                    <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full @(GetStatusClass(payment.Status))">
+                                        @(GetStatusLabel(payment.Status))
+                                    </span>
+                                </td>
+                                <td class="px-4 sm:px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                    <div class="flex items-center justify-end gap-1 sm:gap-2">
+                                        <!-- Editar Recebimento (Vencimento, Pagamento Atrasado, Valor, Método) -->
+                                        <button @onclick="() => OpenEditPaymentModal(payment)" class="p-1.5 text-blue-600 hover:bg-blue-50 border border-blue-200 rounded transition-colors cursor-pointer" title="Editar Recebimento (Datas, Pagamento Atrasado, Valor, Status)">
+                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                            </svg>
+                                        </button>
+
+                                        @if (payment.Status == "Paid")
+                                        {
+                                            <div class="flex gap-1">
+                                                <button @onclick="() => SendReceipt(payment)" class="p-1.5 bg-purple-50 text-purple-700 border border-purple-200 rounded hover:bg-purple-100 transition-colors" title="WhatsApp">
+                                                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>
+                                                </button>
+                                                <button @onclick="() => OpenReceiptPage(payment.Id)" class="p-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded hover:bg-blue-100 transition-colors" title="PDF">
+                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                                </button>
+                                            </div>
+                                            <!-- UI-17: Devolver Pagamento / Estorno -->
+                                            <button @onclick="() => DeletePayment(payment.Id)" class="px-2 py-1 text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer" title="Devolver Pagamento / Estorno">
+                                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                                                </svg>
+                                                <span class="hidden sm:inline">Devolver</span>
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <div class="flex gap-1">
+                                                <button @onclick="() => OpenPaymentMethodModal(payment.Id)" class="px-2 py-1 bg-green-50 text-green-700 border border-green-200 rounded hover:bg-green-100 transition-colors text-xs font-bold">
+                                                    Pago
+                                                </button>
+                                                <button @onclick="() => SendWhatsApp(payment)" class="p-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded hover:bg-blue-100 transition-colors" title="Cobrar">
+                                                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>
+                                                </button>
+                                            </div>
+                                            <button @onclick="() => DeletePayment(payment.Id)" class="p-1 text-gray-400 hover:text-red-600 cursor-pointer" title="Excluir Cobrança">
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
+
+    <!-- Modal Rápido de Criação / Edição de Plano (FIN-01) -->
+    @if (showPlanModal)
+    {
+        <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-lg font-bold text-gray-900">@(editingPlanId.HasValue ? "Editar Plano" : "Novo Plano Financeiro")</h3>
+                        <p class="text-xs text-gray-500">Defina a modalidade, valor e quantidade padrão de sessões</p>
+                    </div>
+                    <button @onclick="ClosePlanModal" class="p-1.5 text-gray-400 hover:text-gray-600 rounded-lg">✕</button>
+                </div>
+
+                <EditForm Model="planModalModel" OnValidSubmit="SavePlanFromModal">
+                    <DataAnnotationsValidator />
+                    <div class="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Nome do Plano *</label>
+                            <InputText @bind-Value="planModalModel.Name" class="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm" placeholder="Ex: Pilates Mensal 2x na Semana" />
+                            <ValidationMessage For="@(() => planModalModel.Name)" class="text-red-500 text-xs mt-1" />
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Modalidade</label>
+                            <div class="grid grid-cols-3 gap-2">
+                                <button type="button" @onclick='() => planModalModel.Type = "Monthly"'
+                                        class="p-2.5 rounded-xl border text-left transition-all cursor-pointer @(planModalModel.Type == "Monthly" ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-500" : "border-gray-200 hover:bg-gray-50")">
+                                    <div class="text-xs font-bold @(planModalModel.Type == "Monthly" ? "text-blue-700" : "text-gray-800")">📅 Mensal</div>
+                                    <div class="text-[10px] text-gray-500">Recorrente</div>
+                                </button>
+                                <button type="button" @onclick='() => planModalModel.Type = "Package"'
+                                        class="p-2.5 rounded-xl border text-left transition-all cursor-pointer @(planModalModel.Type == "Package" ? "border-purple-600 bg-purple-50/70 ring-1 ring-purple-500" : "border-gray-200 hover:bg-gray-50")">
+                                    <div class="text-xs font-bold @(planModalModel.Type == "Package" ? "text-purple-700" : "text-gray-800")">📦 Pacote</div>
+                                    <div class="text-[10px] text-gray-500">Por sessões</div>
+                                </button>
+                                <button type="button" @onclick='() => { planModalModel.Type = "Single"; planModalModel.DefaultSessionsCount = 1; }'
+                                        class="p-2.5 rounded-xl border text-left transition-all cursor-pointer @(planModalModel.Type == "Single" ? "border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-500" : "border-gray-200 hover:bg-gray-50")">
+                                    <div class="text-xs font-bold @(planModalModel.Type == "Single" ? "text-emerald-700" : "text-gray-800")">⚡ Avulso</div>
+                                    <div class="text-[10px] text-gray-500">Sessão única</div>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Valor Padrão (R$) *</label>
+                                <div class="relative">
+                                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs font-bold">R$</span>
+                                    <InputNumber @bind-Value="planModalModel.Price" step="0.01" class="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-bold" />
+                                </div>
+                                <ValidationMessage For="@(() => planModalModel.Price)" class="text-red-500 text-xs mt-1" />
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Qtd. Sessões</label>
+                                <InputNumber @bind-Value="planModalModel.DefaultSessionsCount" class="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm" placeholder="Ex: 8" />
+                                <p class="text-[10px] text-gray-400 mt-0.5">Opcional (sessões/mês ou pacote)</p>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Descrição / Observações</label>
+                            <InputTextArea @bind-Value="planModalModel.Description" class="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none h-20 text-sm" placeholder="Detalhes e regras do plano..." />
+                        </div>
+
+                        <div class="flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-200">
+                            <div>
+                                <div class="text-xs font-bold text-gray-800">Plano Ativo para Novas Matrículas</div>
+                                <div class="text-[11px] text-gray-500">Exibir como opção ao matricular alunos</div>
+                            </div>
+                            <input type="checkbox" @bind="planModalModel.Active" class="w-4 h-4 text-blue-600 rounded border-gray-300 cursor-pointer" />
+                        </div>
+                    </div>
+
+                    <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
+                        <button type="button" @onclick="ClosePlanModal" class="px-4 py-2 border border-gray-300 bg-white rounded-xl text-gray-700 font-semibold text-xs sm:text-sm hover:bg-gray-50 cursor-pointer">
+                            Cancelar
+                        </button>
+                        <button type="submit" disabled="@isSavingPlan" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm disabled:opacity-50 cursor-pointer">
+                            @(isSavingPlan ? "Salvando..." : (editingPlanId.HasValue ? "Salvar Alterações" : "Criar Plano"))
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+
+    <ConfirmDialog IsOpen="isConfirmOpen"
+                   IsOpenChanged="@((val) => isConfirmOpen = val)"
+                   Title="@confirmTitle"
+                   Message="@confirmMessage"
+                   ConfirmText="@confirmButtonText"
+                   CancelText="Cancelar"
+                   Type="@confirmType"
+                   OnConfirm="ExecuteConfirmedAction" />
+
+    <!-- Receipt Choice Modal -->
+    @if (showReceiptChoiceModal)
+    {
+        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm animate-fade-in-up">
+                <div class="p-6">
+                    <div class="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <svg class="w-8 h-8 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </div>
+                    <h3 class="text-xl font-bold text-gray-900 mb-2 text-center">Pagamento Registrado!</h3>
+                    <p class="text-sm text-gray-500 mb-6 text-center">Como deseja receber o recibo?</p>
+                    
+                    <div class="grid grid-cols-1 gap-2">
+                        <button @onclick='() => SelectReceiptOption("whatsapp")' class="w-full py-3 px-4 bg-green-50 hover:bg-green-100 text-green-700 rounded-lg font-bold text-sm transition-colors flex items-center gap-3">
+                            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>
+                            Enviar via WhatsApp
+                        </button>
+                        <button @onclick='() => SelectReceiptOption("pdf")' class="w-full py-3 px-4 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg font-bold text-sm transition-colors flex items-center gap-3">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            Ver PDF (Imprimir)
+                        </button>
+                        <button @onclick='() => SelectReceiptOption("txt")' class="w-full py-3 px-4 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-lg font-bold text-sm transition-colors flex items-center gap-3">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            Baixar TXT
+                        </button>
+                        <button @onclick='() => SelectReceiptOption("both")' class="w-full py-3 px-4 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg font-bold text-sm transition-colors flex items-center gap-3 border-2 border-purple-200">
+                             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                            </svg>
+                            WhatsApp + PDF
+                        </button>
+                    </div>
+
+                    <button @onclick="() => showReceiptChoiceModal = false" class="w-full mt-6 py-2 text-gray-500 hover:text-gray-700 font-medium transition-colors border-t border-gray-100">
+                        Pular (Não emitir agora)
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Payment Method Modal -->
+    @if (showPaymentMethodModal)
+    {
+        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm animate-fade-in-up">
+                <div class="p-6">
+                    <h3 class="text-xl font-bold text-gray-900 mb-2 text-center">Finalizar Pagamento</h3>
+                    <p class="text-sm text-gray-500 mb-6 text-center">Confirme o valor e escolha a forma</p>
+
+                    <!-- Editable Amount Section -->
+                    <div class="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Valor do Pagamento</label>
+                        <div class="relative">
+                            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 font-medium">R$</span>
+                            <input type="number" 
+                                   @bind="editedAmount" 
+                                   step="0.01"
+                                   class="w-full pl-9 pr-4 py-2 bg-white border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-bold text-lg" />
+                        </div>
+                        <p class="text-[10px] text-gray-400 mt-2 italic">Você pode ajustar o valor caso tenha extras no mês.</p>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 gap-3">
+                        <button @onclick='() => ConfirmMarkAsPaid("PIX")' class="w-full py-3 px-4 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg font-medium transition-colors flex items-center justify-between group">
+                            PIX
+                            <svg class="w-5 h-5 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                        <button @onclick='() => ConfirmMarkAsPaid("Dinheiro")' class="w-full py-3 px-4 bg-green-50 hover:bg-green-100 text-green-700 rounded-lg font-medium transition-colors flex items-center justify-between group">
+                            Dinheiro
+                             <svg class="w-5 h-5 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                        <button @onclick='() => ConfirmMarkAsPaid("Cartão de Crédito")' class="w-full py-3 px-4 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg font-medium transition-colors flex items-center justify-between group">
+                            Cartão de Crédito
+                             <svg class="w-5 h-5 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                        <button @onclick='() => ConfirmMarkAsPaid("Cartão de Débito")' class="w-full py-3 px-4 bg-orange-50 hover:bg-orange-100 text-orange-700 rounded-lg font-medium transition-colors flex items-center justify-between group">
+                            Cartão de Débito
+                             <svg class="w-5 h-5 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                    </div>
+
+                    <button @onclick="() => showPaymentMethodModal = false" class="w-full mt-6 py-2 text-gray-500 hover:text-gray-700 font-medium transition-colors">
+                        Cancelar
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Modal de Edição de Recebimento (Pacientes que pagam atrasado, ajuste de vencimento/valor/método/status) -->
+    @if (showEditPaymentModal && editingPayment != null)
+    {
+        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg border border-gray-100 dark:border-slate-800 animate-fade-in-up overflow-hidden">
+                <div class="p-5 sm:p-6 space-y-4">
+                    <div class="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-slate-800">
+                        <div>
+                            <h3 class="text-lg font-bold text-gray-900 dark:text-white">Editar Recebimento</h3>
+                            <p class="text-xs text-gray-500">Ajuste datas, registro de pagamento atrasado, valor ou forma</p>
+                        </div>
+                        <button type="button" @onclick="() => showEditPaymentModal = false" class="text-gray-400 hover:text-gray-600 text-lg cursor-pointer">✕</button>
+                    </div>
+
+                    <div class="bg-blue-50/60 dark:bg-slate-800/60 p-3 rounded-xl border border-blue-100 dark:border-slate-700">
+                        <div class="text-xs font-bold text-gray-900 dark:text-white">@editingPayment.PatientName</div>
+                        <div class="text-xs text-blue-700 dark:text-blue-300">@editingPayment.PlanName • Categoria: @editingPayment.Category</div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 dark:text-gray-300 uppercase mb-1">Data de Vencimento</label>
+                            <input type="date" @bind="editPaymentDueDate" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-gray-300 dark:border-slate-700 rounded-lg text-sm" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 dark:text-gray-300 uppercase mb-1">Status</label>
+                            <select @bind="editPaymentStatus" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-gray-300 dark:border-slate-700 rounded-lg text-sm">
+                                <option value="Pending">Pendente</option>
+                                <option value="Paid">Pago</option>
+                                <option value="Canceled">Cancelado</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 dark:text-gray-300 uppercase mb-1">Valor (R$)</label>
+                            <input type="number" step="0.01" @bind="editPaymentAmount" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-gray-300 dark:border-slate-700 rounded-lg text-sm font-bold" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 dark:text-gray-300 uppercase mb-1">Forma de Pagamento</label>
+                            <select @bind="editPaymentMethod" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-gray-300 dark:border-slate-700 rounded-lg text-sm">
+                                <option value="">Não informado</option>
+                                <option value="PIX">PIX</option>
+                                <option value="Dinheiro">Dinheiro</option>
+                                <option value="Cartão de Crédito">Cartão de Crédito</option>
+                                <option value="Cartão de Débito">Cartão de Débito</option>
+                                <option value="Boleto">Boleto</option>
+                                <option value="Transferência">Transferência</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    @if (editPaymentStatus == "Paid")
+                    {
+                        <div class="bg-emerald-50 dark:bg-emerald-950/30 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800">
+                            <label class="block text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase mb-1">Data Real do Pagamento (Atrasado / Antecipado)</label>
+                            <input type="date" @bind="editPaymentPaidDate" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-lg text-sm font-medium" />
+                            <p class="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1">Informe o dia em que o paciente efetivamente pagou para o relatório contábil refletir com precisão.</p>
+                        </div>
+                    }
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 dark:text-gray-300 uppercase mb-1">Observações Internas</label>
+                        <textarea @bind="editPaymentNotes" rows="2" placeholder="Ex: Pagamento realizado com atraso de 10 dias via PIX..." class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-gray-300 dark:border-slate-700 rounded-lg text-xs resize-none"></textarea>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-slate-800">
+                        <button type="button" @onclick="() => showEditPaymentModal = false" class="px-4 py-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg text-xs font-semibold cursor-pointer">
+                            Cancelar
+                        </button>
+                        <button type="button" @onclick="SavePaymentEditAsync" disabled="@isSavingPaymentEdit" class="px-5 py-2 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50" style="background-color: var(--sf-primary);">
+                            @(isSavingPaymentEdit ? "Salvando..." : "Salvar Alterações")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- FIN-05: Modal de Alunos Vinculados, Reajuste Propagado e Migração em Massa -->
+    <PlanStudentsModal IsOpen="showPlanStudentsModal"
+                       Plan="selectedPlanForStudents"
+                       AllPlans="plans"
+                       OnClose="() => showPlanStudentsModal = false"
+                       OnChanged="HandlePlanStudentsChanged" />
+</div>
+
+@code {
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "filter")]
+    public string? Filter { get; set; }
+
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? Tab { get; set; }
+
+    private List<PlanDto> plans = new();
+    private List<PaymentDto> payments = new();
+    private bool isLoading = true;
+    private bool isLoadingPayments = true;
+    private string activeTab = "payments";
+
+    // Plan Filters & Modal State (FIN-01)
+    private string planSearchTerm = "";
+    private string planFilter = "all";
+    private bool showPlanModal = false;
+    private Guid? editingPlanId = null;
+    private CreatePlanDto planModalModel = new() { Active = true, Type = "Monthly" };
+    private bool isSavingPlan = false;
+
+    // Payment Filters
+    private string paymentSearchTerm = "";
+    private string paymentStatusFilter = "all";
+
+    private IEnumerable<PlanDto> FilteredPlans
+    {
+        get
+        {
+            var query = plans.AsEnumerable();
+
+            if (!string.IsNullOrWhiteSpace(planSearchTerm))
+            {
+                var term = planSearchTerm.Trim();
+                query = query.Where(p =>
+                    p.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (p.Description != null && p.Description.Contains(term, StringComparison.OrdinalIgnoreCase)));
+            }
+
+            return planFilter switch
+            {
+                "active" => query.Where(p => p.Active),
+                "inactive" => query.Where(p => !p.Active),
+                "Monthly" => query.Where(p => p.Type == "Monthly"),
+                "Package" => query.Where(p => p.Type == "Package"),
+                _ => query
+            };
+        }
+    }
+
+    private IEnumerable<PaymentDto> FilteredPayments
+    {
+        get
+        {
+            var filtered = payments.AsEnumerable();
+
+            if (!string.IsNullOrWhiteSpace(paymentSearchTerm))
+            {
+                filtered = filtered.Where(p => 
+                    p.PatientName.Contains(paymentSearchTerm, StringComparison.OrdinalIgnoreCase) || 
+                    p.PlanName.Contains(paymentSearchTerm, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (paymentStatusFilter != "all")
+            {
+                filtered = filtered.Where(p => p.Status == paymentStatusFilter);
+            }
+
+            if (paymentCategoryFilter != "all")
+            {
+                filtered = filtered.Where(p => string.Equals(p.Category, paymentCategoryFilter, StringComparison.OrdinalIgnoreCase));
+            }
+
+            return filtered;
+        }
+    }
+
+    private string paymentCategoryFilter = "all";
+    private bool showPlanStudentsModal = false;
+    private PlanDto? selectedPlanForStudents;
+
+    private void OpenPlanStudentsModal(PlanDto plan)
+    {
+        selectedPlanForStudents = plan;
+        showPlanStudentsModal = true;
+    }
+
+    private async Task HandlePlanStudentsChanged()
+    {
+        await LoadPlans();
+        await LoadPayments();
+    }
+
+    private async Task HandlePdvSaleCompleted()
+    {
+        await LoadPayments();
+        activeTab = "payments";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrEmpty(Tab))
+        {
+            activeTab = Tab;
+        }
+
+        if (!string.IsNullOrEmpty(Filter))
+        {
+            if (Filter.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+                paymentStatusFilter = "Pending";
+            else if (Filter.Equals("Overdue", StringComparison.OrdinalIgnoreCase))
+                paymentStatusFilter = "Overdue";
+            else if (Filter.Equals("Paid", StringComparison.OrdinalIgnoreCase))
+                paymentStatusFilter = "Paid";
+        }
+        await SettingsService.LoadSettingsAsync();
+        await LoadData();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrEmpty(Tab) && activeTab != Tab)
+        {
+            activeTab = Tab;
+        }
+
+        if (!string.IsNullOrEmpty(Filter))
+        {
+            if (Filter.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+                paymentStatusFilter = "Pending";
+            else if (Filter.Equals("Overdue", StringComparison.OrdinalIgnoreCase))
+                paymentStatusFilter = "Overdue";
+            else if (Filter.Equals("Paid", StringComparison.OrdinalIgnoreCase))
+                paymentStatusFilter = "Paid";
+        }
+    }
+
+    private async Task LoadData()
+    {
+        if (activeTab == "plans")
+            await LoadPlans();
+        else
+            await LoadPayments();
+    }
+
+    private async Task SetTab(string tab)
+    {
+        activeTab = tab;
+        await LoadData();
+    }
+
+    private async Task LoadPlans()
+    {
+        isLoading = true;
+        try
+        {
+            plans = await PlanService.GetAllAsync(includeInactive: true);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar planos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadPayments()
+    {
+        isLoadingPayments = true;
+        try
+        {
+            payments = await PaymentService.GetPendingPaymentsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar mensalidades: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoadingPayments = false;
+        }
+    }
+
+    private decimal GetEstimatedPlansRevenue()
+    {
+        var activeWithStudents = plans.Where(p => p.Active && p.ActiveStudentsCount > 0).Sum(p => p.Price * p.ActiveStudentsCount);
+        if (activeWithStudents > 0) return activeWithStudents;
+        return plans.Where(p => p.Active).Sum(p => p.Price);
+    }
+
+    private string GetPlanTypeLabel(string? type) => type switch
+    {
+        "Monthly" => "📅 Mensal",
+        "Package" => "📦 Pacote",
+        "Single" => "⚡ Avulso",
+        _ => "📅 Mensal"
+    };
+
+    private string GetPlanTypeBadgeClass(string? type) => type switch
+    {
+        "Monthly" => "bg-blue-100 text-blue-700",
+        "Package" => "bg-purple-100 text-purple-700",
+        "Single" => "bg-emerald-100 text-emerald-700",
+        _ => "bg-blue-100 text-blue-700"
+    };
+
+    private void OpenCreatePlanModal()
+    {
+        editingPlanId = null;
+        planModalModel = new CreatePlanDto
+        {
+            Active = true,
+            Type = "Monthly",
+            DefaultSessionsCount = 8
+        };
+        showPlanModal = true;
+    }
+
+    private void OpenEditPlanModal(PlanDto plan)
+    {
+        editingPlanId = plan.Id;
+        planModalModel = new CreatePlanDto
+        {
+            Name = plan.Name,
+            Price = plan.Price,
+            Description = plan.Description,
+            Type = string.IsNullOrWhiteSpace(plan.Type) ? "Monthly" : plan.Type,
+            DefaultSessionsCount = plan.DefaultSessionsCount,
+            Active = plan.Active
+        };
+        showPlanModal = true;
+    }
+
+    private void ClosePlanModal()
+    {
+        showPlanModal = false;
+        editingPlanId = null;
+    }
+
+    private async Task SavePlanFromModal()
+    {
+        if (isSavingPlan) return;
+        isSavingPlan = true;
+        try
+        {
+            if (editingPlanId.HasValue)
+            {
+                await PlanService.UpdateAsync(new UpdatePlanDto
+                {
+                    Id = editingPlanId.Value,
+                    Name = planModalModel.Name,
+                    Price = planModalModel.Price,
+                    Description = planModalModel.Description,
+                    Type = planModalModel.Type,
+                    DefaultSessionsCount = planModalModel.DefaultSessionsCount,
+                    Active = planModalModel.Active
+                });
+                Snackbar.Add("Plano atualizado com sucesso!", Severity.Success);
+            }
+            else
+            {
+                await PlanService.CreateAsync(planModalModel);
+                Snackbar.Add("Plano criado com sucesso!", Severity.Success);
+            }
+
+            showPlanModal = false;
+            editingPlanId = null;
+            await LoadPlans();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar plano: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSavingPlan = false;
+        }
+    }
+
+    private async Task TogglePlanStatus(PlanDto plan)
+    {
+        try
+        {
+            await PlanService.ToggleStatusAsync(plan.Id);
+            var newState = !plan.Active ? "reativado" : "desativado";
+            Snackbar.Add($"Plano '{plan.Name}' {newState} com sucesso!", Severity.Info);
+            await LoadPlans();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao alterar status: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task GenerateMonthlyPayments()
+    {
+        try
+        {
+            await PaymentService.GenerateMonthlyPaymentsAsync();
+            Snackbar.Add("Mensalidades geradas com sucesso!", Severity.Success);
+            await LoadPayments();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private bool showPaymentMethodModal = false;
+    private Guid selectedPaymentId;
+    private decimal editedAmount;
+
+    private void OpenPaymentMethodModal(Guid id)
+    {
+        selectedPaymentId = id;
+        var p = payments.FirstOrDefault(x => x.Id == id);
+        editedAmount = p?.Amount ?? 0;
+        showPaymentMethodModal = true;
+    }
+
+    private async Task ConfirmMarkAsPaid(string method)
+    {
+        showPaymentMethodModal = false;
+        await MarkAsPaid(selectedPaymentId, method, editedAmount);
+    }
+
+    private bool showEditPaymentModal = false;
+    private PaymentDto? editingPayment;
+    private DateTime editPaymentDueDate = DateTime.Today;
+    private DateTime editPaymentPaidDate = DateTime.Today;
+    private decimal editPaymentAmount;
+    private string editPaymentStatus = "Pending";
+    private string? editPaymentMethod = "";
+    private string? editPaymentNotes = "";
+    private bool isSavingPaymentEdit = false;
+
+    private void OpenEditPaymentModal(PaymentDto payment)
+    {
+        editingPayment = payment;
+        editPaymentDueDate = payment.DueDate;
+        editPaymentPaidDate = payment.PaidAt ?? DateTime.Today;
+        editPaymentAmount = payment.Amount;
+        editPaymentStatus = payment.Status;
+        editPaymentMethod = payment.PaymentMethod;
+        editPaymentNotes = payment.Notes;
+        showEditPaymentModal = true;
+    }
+
+    private async Task SavePaymentEditAsync()
+    {
+        if (editingPayment == null || isSavingPaymentEdit) return;
+
+        isSavingPaymentEdit = true;
+        try
+        {
+            var updateDto = new UpdatePaymentDto
+            {
+                Amount = editPaymentAmount,
+                DueDate = editPaymentDueDate,
+                PaidAt = editPaymentStatus == "Paid" ? editPaymentPaidDate : null,
+                Status = editPaymentStatus,
+                PaymentMethod = editPaymentMethod,
+                Notes = editPaymentNotes
+            };
+
+            await PaymentService.UpdatePaymentAsync(editingPayment.Id, updateDto);
+            Snackbar.Add("Recebimento atualizado com sucesso!", Severity.Success);
+            showEditPaymentModal = false;
+            await LoadPayments();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao atualizar recebimento: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSavingPaymentEdit = false;
+        }
+    }
+
+    private bool showReceiptChoiceModal = false;
+    private PaymentDto? currentPaymentForReceipt;
+
+    private async Task SelectReceiptOption(string option)
+    {
+        showReceiptChoiceModal = false;
+        if (currentPaymentForReceipt == null) return;
+
+        switch (option)
+        {
+            case "whatsapp": await SendReceipt(currentPaymentForReceipt); break;
+            case "pdf": await OpenReceiptPage(currentPaymentForReceipt.Id); break;
+            case "txt": await DownloadTxt(currentPaymentForReceipt); break;
+            case "both": 
+                await SendReceipt(currentPaymentForReceipt);
+                await OpenReceiptPage(currentPaymentForReceipt.Id);
+                break;
+        }
+    }
+
+    // PDF Receipt
+
+    private async Task OpenReceiptPage(Guid id)
+    {
+        await JS.InvokeVoidAsync("open", $"/finance/receipt/{id}", "_blank");
+    }
+
+    private async Task DownloadTxt(PaymentDto payment)
+    {
+        var clinicName = string.IsNullOrWhiteSpace(SettingsService.ClinicName) ? "STUDIOFLOW" : SettingsService.ClinicName.ToUpper();
+        var filename = $"Recibo_{payment.PatientName.Replace(" ", "_")}_{DateTime.Now:yyyyMMdd}.txt";
+        var dateNow = DateTime.Now.ToString("dd/MM/yyyy");
+        var paymentMethod = payment.PaymentMethod ?? "Transferência/Dinheiro";
+        var paymentAmount = payment.Amount.ToString("C");
+
+        var addressLine = "";
+        if (!string.IsNullOrWhiteSpace(SettingsService.ClinicStreet))
+        {
+            addressLine = $"{SettingsService.ClinicStreet}, {SettingsService.ClinicNumber}\n" +
+                          $"{SettingsService.ClinicNeighborhood} - {SettingsService.ClinicCity}/{SettingsService.ClinicState}\n";
+        }
+
+        var contactLine = "";
+        if (!string.IsNullOrWhiteSpace(SettingsService.ClinicPhone)) contactLine += $"Tel: {SettingsService.ClinicPhone} ";
+        if (!string.IsNullOrWhiteSpace(SettingsService.ClinicEmail)) contactLine += $"Email: {SettingsService.ClinicEmail}";
+        if (!string.IsNullOrWhiteSpace(contactLine)) contactLine += "\n";
+
+        var textContent = 
+            "==========================================\n" +
+            $"{(clinicName.Length > 40 ? clinicName.Substring(0, 40) : clinicName.PadLeft((40 + clinicName.Length) / 2))}\n" +
+            "          RECIBO DE PAGAMENTO             \n" +
+            "==========================================\n\n" +
+            (string.IsNullOrEmpty(addressLine) ? "" : addressLine) +
+            (string.IsNullOrEmpty(contactLine) ? "" : contactLine) +
+            (string.IsNullOrEmpty(addressLine) && string.IsNullOrEmpty(contactLine) ? "" : "------------------------------------------\n\n") +
+            $"DATA: {dateNow}\n" +
+            $"VALOR: {paymentAmount}\n\n" +
+            "------------------------------------------\n" +
+            $"RECEBEMOS DE: {payment.PatientName}\n" +
+            $"REFERENTE A: {payment.PlanName}\n" +
+            $"FORMA DE PAGAMENTO: {paymentMethod}\n" +
+            "------------------------------------------\n\n" +
+            "Assinatura do Profissional:\n" +
+            "__________________________________________\n\n" +
+            $"Gerado por {SettingsService.AppTitle}";
+
+        await JS.InvokeVoidAsync("downloadFile", filename, "text/plain", textContent);
+    }
+
+    private async Task MarkAsPaid(Guid id, string? method = null, decimal? amount = null)
+    {
+        try
+        {
+            await PaymentService.MarkAsPaidAsync(id, method, amount);
+            Snackbar.Add($"Status atualizado! (Pago via {method ?? "Não Informado"})", Severity.Success);
+            
+            var payment = payments.FirstOrDefault(p => p.Id == id);
+            if (payment != null)
+            {
+                if (amount.HasValue) payment.Amount = amount.Value;
+                payment.Status = "Paid";
+                payment.PaymentMethod = method;
+                
+                currentPaymentForReceipt = payment;
+                showReceiptChoiceModal = true;
+            }
+
+            await LoadPayments();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SendReceipt(PaymentDto payment)
+    {
+        var phone = new string(payment.PatientPhone?.Where(char.IsDigit).ToArray() ?? Array.Empty<char>());
+        if (string.IsNullOrEmpty(phone))
+        {
+            Snackbar.Add("Paciente sem telefone cadastrado!", Severity.Warning);
+            return;
+        }
+
+        if (phone.Length <= 11 && !phone.StartsWith("55")) phone = "55" + phone;
+
+        var clinicName = string.IsNullOrWhiteSpace(SettingsService.ClinicName) ? SettingsService.AppTitle : SettingsService.ClinicName;
+
+        var message = $"*RECIBO DE PAGAMENTO* 🧾\n" +
+                      $"_{clinicName}_\n\n" +
+                      $"Olá *{payment.PatientName}*!\n" +
+                      $"Confirmamos o recebimento do seu pagamento:\n\n" +
+                      $"📌 *Referente a:* {payment.PlanName}\n" +
+                      $"💰 *Valor:* {payment.Amount:C}\n" +
+                      $"📅 *Data:* {DateTime.Now:dd/MM/yyyy}\n" +
+                      $"💳 *Forma:* {payment.PaymentMethod ?? "Não informada"}\n\n" +
+                      $"Muito obrigado pela confiança! 🙏";
+
+        await JS.InvokeVoidAsync("openWhatsApp", phone, message);
+    }
+
+    private void DeletePayment(Guid id)
+    {
+        var payment = payments.FirstOrDefault(p => p.Id == id);
+        bool isPaid = payment?.Status == "Paid";
+
+        selectedPaymentId = id;
+        confirmTitle = isPaid ? "Devolver Pagamento / Estorno" : "Excluir Cobrança";
+        confirmMessage = isPaid
+            ? $"Confirma a devolução/estorno do pagamento de {payment?.PatientName} ({payment?.Amount:C})?"
+            : $"Tem certeza que deseja excluir esta cobrança pendente de {payment?.PatientName}?";
+        confirmButtonText = isPaid ? "Devolver / Estornar" : "Excluir";
+        confirmType = "danger";
+        pendingAction = "deletePayment";
+        isConfirmOpen = true;
+    }
+
+    // Confirmation Modal State
+    private bool isConfirmOpen = false;
+    private string confirmTitle = "";
+    private string confirmMessage = "";
+    private string confirmButtonText = "";
+    private string confirmType = "info";
+    private string pendingAction = "";
+    private Guid pendingId;
+
+    private async Task ExecuteConfirmedAction()
+    {
+        if (pendingAction == "deletePayment")
+        {
+            try
+            {
+                var payment = payments.FirstOrDefault(p => p.Id == selectedPaymentId);
+                bool wasPaid = payment?.Status == "Paid";
+                await PaymentService.DeletePaymentAsync(selectedPaymentId);
+                Snackbar.Add(wasPaid ? "Pagamento devolvido/estornado com sucesso." : "Cobrança excluída.", Severity.Success);
+                await LoadPayments();
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Erro: {ex.Message}", Severity.Error);
+            }
+        }
+        else if (pendingAction == "deletePlan")
+        {
+            try
+            {
+                await PlanService.DeleteAsync(pendingId);
+                Snackbar.Add("Plano excluído com sucesso.", Severity.Success);
+                await LoadPlans();
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"{ex.Message}", Severity.Error);
+            }
+        }
+        
+        pendingAction = "";
+        isConfirmOpen = false;
+    }
+
+    private string GetStatusClass(string status)
+    {
+        return status switch
+        {
+            "Paid" => "bg-green-100 text-green-800",
+            "Overdue" => "bg-red-100 text-red-800",
+            _ => "bg-yellow-100 text-yellow-800"
+        };
+    }
+
+    private string GetStatusLabel(string status)
+    {
+        return status switch
+        {
+            "Paid" => "Pago",
+            "Overdue" => "Vencido",
+            "Pending" => "Pendente",
+            _ => status
+        };
+    }
+
+    private async Task SendWhatsApp(PaymentDto payment)
+    {
+        var phone = new string(payment.PatientPhone?.Where(char.IsDigit).ToArray() ?? Array.Empty<char>());
+        if (string.IsNullOrEmpty(phone))
+        {
+            Snackbar.Add("Paciente sem telefone cadastrado!", Severity.Warning);
+            return;
+        }
+
+        if (phone.Length <= 11 && !phone.StartsWith("55")) phone = "55" + phone;
+
+        var message = $"Olá *{payment.PatientName}*! Tudo bem? Passando para avisar que sua mensalidade do Studio ({payment.PlanName}) vence dia {payment.DueDate:dd/MM}. O valor é de {payment.Amount:C}. Poderia confirmar o pagamento?";
+        
+        if (payment.Status == "Overdue")
+        {
+            message = $"Olá *{payment.PatientName}*! Notamos que sua mensalidade ({payment.PlanName}) do dia {payment.DueDate:dd/MM} está pendente. Segue o valor de {payment.Amount:C} para regularizar. Obrigado!";
+        }
+        
+        await JS.InvokeVoidAsync("openWhatsApp", phone, message);
+    }
+
+    private void Edit(Guid id)
+    {
+        var plan = plans.FirstOrDefault(p => p.Id == id);
+        if (plan != null)
+        {
+            OpenEditPlanModal(plan);
+        }
+        else
+        {
+            NavigationManager.NavigateTo($"finance/plans/edit/{id}");
+        }
+    }
+
+    private void Delete(Guid id)
+    {
+        pendingId = id;
+        confirmTitle = "Excluir Plano";
+        confirmMessage = "Deseja excluir este plano definitivamente? Caso existam alunos vinculados, recomendamos apenas desativá-lo.";
+        confirmButtonText = "Excluir";
+        confirmType = "danger";
+        pendingAction = "deletePlan";
+        isConfirmOpen = true;
+    }
+}

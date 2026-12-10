@@ -1,0 +1,124 @@
+@page "/patients/analytics"
+@using PetFlow.Shared.DTOs.Dashboard
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+
+<PageTitle>Indicadores dos Pacientes</PageTitle>
+
+<div class="max-w-7xl 2xl:max-w-[1600px] mx-auto p-4 sm:p-6 pb-24 md:pb-8 space-y-6">
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900 tracking-tight">Indicadores dos Pacientes</h1>
+            <p class="text-sm text-gray-500">Retenção, assiduidade, planos ativos e radar de risco de abandono.</p>
+        </div>
+        <button @onclick='() => NavigationManager.NavigateTo("patients")'
+                class="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold cursor-pointer">
+            ← Voltar para Pacientes
+        </button>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="flex justify-center py-16">
+            <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600"></div>
+        </div>
+    }
+    else if (data != null)
+    {
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+                <div class="text-xs font-bold uppercase text-gray-400">Pacientes Ativos</div>
+                <div class="text-2xl font-black text-gray-900 mt-1">@data.TotalActivePatients</div>
+                <div class="text-xs text-emerald-600 mt-0.5">+@data.NewPatientsThisMonth novos este mês</div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+                <div class="text-xs font-bold uppercase text-emerald-600">Taxa de Presença</div>
+                <div class="text-2xl font-black text-emerald-600 mt-1">@data.AttendanceRate%</div>
+                <div class="text-xs text-gray-400 mt-0.5">@data.TotalCompletedSessions concluídas • @data.TotalAbsentSessions faltas</div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+                <div class="text-xs font-bold uppercase text-blue-600">Adesão a Planos</div>
+                <div class="text-2xl font-black text-blue-600 mt-1">@data.PlanAdherenceRate%</div>
+                <div class="text-xs text-gray-400 mt-0.5">@data.PatientsWithActivePlan com plano • @data.PatientsWithoutActivePlan avulsos</div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+                <div class="text-xs font-bold uppercase text-amber-600">Risco de Abandono (>30d)</div>
+                <div class="text-2xl font-black text-amber-600 mt-1">@data.ChurnRiskCount</div>
+                <div class="text-xs text-gray-400 mt-0.5">Sem aula futura e sem presença recente</div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <h2 class="text-base font-bold text-gray-800">Distribuição por Plano Ativo</h2>
+                @if (!data.PlanBreakdown.Any())
+                {
+                    <p class="text-sm text-gray-400">Nenhum vínculo de plano ativo registrado.</p>
+                }
+                else
+                {
+                    <div class="space-y-3">
+                        @foreach (var item in data.PlanBreakdown)
+                        {
+                            <div class="flex items-center justify-between p-3 rounded-xl bg-gray-50">
+                                <div>
+                                    <div class="font-semibold text-gray-800 text-sm">@item.PlanName</div>
+                                    <div class="text-xs text-gray-500">@item.ActiveCount aluno(s) ativo(s)</div>
+                                </div>
+                                <div class="font-bold text-blue-600 text-sm">@item.MonthlyRevenue.ToString("C")</div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <h2 class="text-base font-bold text-gray-800">Radar de Reengajamento (Top 10 Churn)</h2>
+                @if (!data.ChurnRiskPatients.Any())
+                {
+                    <p class="text-sm text-emerald-600 font-medium">Excelente! Nenhum paciente ativo em risco de churn no momento.</p>
+                }
+                else
+                {
+                    <div class="divide-y divide-gray-100">
+                        @foreach (var p in data.ChurnRiskPatients)
+                        {
+                            <div class="py-2.5 flex items-center justify-between gap-2 text-sm">
+                                <div>
+                                    <a href="@($"patients/{p.PatientId}")" class="font-semibold text-gray-900 hover:text-blue-600">@p.FullName</a>
+                                    <div class="text-xs text-gray-400">
+                                        Última aula: @(p.LastAppointment.HasValue ? p.LastAppointment.Value.ToString("dd/MM/yyyy") : "Nunca agendou") • Faltas: @p.AbsentCount
+                                    </div>
+                                </div>
+                                <a href="@($"patients/{p.PatientId}")" class="text-xs font-bold text-blue-600 hover:underline">Abrir</a>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private PatientAnalyticsDto? data;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            data = await Http.GetFromJsonAsync<PatientAnalyticsDto>("api/dashboard/patient-analytics");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar indicadores: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

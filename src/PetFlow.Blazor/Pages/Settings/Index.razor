@@ -1,0 +1,1089 @@
+@page "/settings"
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Authorization
+@* Redirects or acts as the main settings page. Since the user navigates to "settings", we might want to keep the route but change the class name. However, renaming the file changes the class name. *@
+
+@using PetFlow.Blazor.Services
+@using PetFlow.Shared.DTOs.Integrations
+@using PetFlow.Shared.DTOs.Settings
+@using PetFlow.Shared.Utils
+@using PetFlow.Domain.Enums
+@using PetFlow.Domain.Entities
+@inject ClientSettingsService SettingsService
+@inject IntegrationService IntegrationService
+@inject IAppointmentService AppointmentService
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@inject ICepService CepService
+@inject IAnamnesisService AnamnesisService
+@inject IAuthService AuthService
+@inject IJSRuntime JS
+@using PetFlow.Shared.DTOs.Anamnesis
+
+<PageTitle>Configurações do Sistema</PageTitle>
+
+<div class="max-w-4xl mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-4 sm:space-y-8">
+    @if (_isImpersonating)
+    {
+        <div class="p-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-center gap-3 text-amber-700">
+            <span class="p-2 bg-amber-500/20 rounded-xl text-amber-600">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+            </span>
+            <div class="text-xs sm:text-sm">
+                <strong class="font-bold">Modo Sessão de Suporte Ativo:</strong> Você está visualizando o perfil e as configurações do estúdio em modo delegado. Alterações diretas de credenciais estão bloqueadas para conformidade e segurança.
+            </div>
+        </div>
+    }
+
+    <!-- Perfil do Usuário -->
+    <div class="bg-white rounded-xl shadow-md p-4 sm:p-8">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+            <h2 class="text-xl sm:text-2xl font-bold text-gray-800">Perfil do Usuário</h2>
+            <div class="flex flex-wrap items-center gap-2">
+                @if (_isImpersonating)
+                {
+                    <span class="px-3 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 border border-amber-200">
+                        <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                        Sessão de Suporte
+                    </span>
+                }
+                @foreach (var role in _userRoles)
+                {
+                     <span class="px-3 py-1 bg-purple-100 text-purple-700 rounded-full text-xs font-bold uppercase tracking-wider">
+                        @TranslateRole(role)
+                    </span>
+                }
+                <div class="px-3 py-1 bg-blue-50 text-blue-600 rounded-full text-xs font-semibold truncate max-w-[200px]">@SettingsService.Email</div>
+            </div>
+        </div>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Nome Completo</label>
+                <input type="text" @bind="SettingsService.FullName" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Apelido (Como quer ser chamado)</label>
+                <input type="text" @bind="SettingsService.Nickname" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Ex: Bruninho" />
+                <p class="text-xs text-gray-400 mt-1">Exibido no painel de boas-vindas.</p>
+            </div>
+        </div>
+
+        <div class="mt-6 sm:mt-8 pt-6 border-t flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            @if (_isImpersonating)
+            {
+                <div class="text-xs text-amber-700 bg-amber-50 px-3 py-2 rounded-lg border border-amber-200 flex items-center gap-2">
+                    <svg class="w-4 h-4 text-amber-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                    <span>Alteração de senha bloqueada em sessão de suporte</span>
+                </div>
+            }
+            else
+            {
+                <button @onclick="() => _showPasswordModal = true" class="text-blue-600 hover:text-blue-700 font-medium text-sm flex items-center justify-center gap-2 py-2">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                    </svg>
+                    Alterar Senha
+                </button>
+            }
+            <button @onclick="Save" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-md w-full sm:w-auto">
+                Atualizar Perfil
+            </button>
+        </div>
+    </div>
+
+    @if (_userRoles.Contains("Admin") || _userRoles.Contains("SuperAdmin"))
+    {
+        var activePalette = SettingsService.ResolveActivePalette();
+        <!-- Aparência & Motor de 8 Paletas Adaptive Kinetic -->
+        <div class="sf-card rounded-[26px] p-4 sm:p-8">
+            <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
+                <div>
+                    <span class="text-[10px] font-mono uppercase tracking-[0.18em] font-bold" style="color: var(--sf-primary)">
+                        Adaptive Kinetic Engine
+                    </span>
+                    <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight mt-1" style="color: var(--sf-ink)">
+                        Identidade Visual &amp; Atmosfera da Clínica
+                    </h2>
+                    <p class="text-xs sm:text-sm mt-1" style="color: var(--sf-muted)">
+                        Escolha uma das 8 atmosferas curadas (incluindo Dark Mode) ou personalize livremente as cores da sua marca.
+                    </p>
+                </div>
+                <span class="px-3.5 py-1.5 rounded-full text-xs font-mono font-bold text-white shadow-sm"
+                      style="background: var(--sf-primary)">
+                    Ativo: @activePalette.Label
+                </span>
+            </div>
+            
+            <div class="space-y-8">
+                <!-- Grid das 8 Atmosferas Curadas -->
+                <div>
+                    <h3 class="text-sm font-bold uppercase tracking-wider mb-3.5 flex items-center gap-2" style="color: var(--sf-muted)">
+                        <span class="w-2 h-2 rounded-full" style="background: var(--sf-primary)"></span>
+                        8 Paletas Curadas (Clique para testar ao vivo)
+                    </h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                        @foreach (var p in ClientSettingsService.CuratedPalettes)
+                        {
+                            var isCurrent = string.Equals(activePalette.Key, p.Key, StringComparison.OrdinalIgnoreCase);
+                            <button type="button"
+                                    @onclick="() => SelectPalette(p.Key)"
+                                    class="text-left cursor-pointer rounded-2xl p-4 transition-all hover:scale-[1.02] active:scale-[0.99]"
+                                    style="background: @p.Bg; color: @p.Ink; border: 2px solid @(isCurrent ? p.Primary : (p.IsDark ? "rgba(255,255,255,0.16)" : "rgba(17,20,28,0.10)")); box-shadow: @(isCurrent ? $"0 10px 24px -10px {p.Primary}" : "none");">
+                                <div class="flex items-center justify-between mb-3">
+                                    <div class="flex gap-1.5">
+                                        <span class="w-5 h-5 rounded-full border border-white/25" style="background: @p.Visor"></span>
+                                        <span class="w-5 h-5 rounded-full shadow-xs" style="background: @p.Primary"></span>
+                                        <span class="w-5 h-5 rounded-full shadow-xs" style="background: @p.Secondary"></span>
+                                    </div>
+                                    <span class="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded"
+                                          style="background: @(p.IsDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.06)"); color: @(isCurrent ? p.Primary : p.Muted)">
+                                        @(isCurrent ? "✓ Em uso" : p.Badge)
+                                    </span>
+                                </div>
+                                <div class="text-xs font-extrabold tracking-tight">@p.Label</div>
+                                <div class="text-[11px] mt-0.5" style="color: @p.Muted">@p.Subtitle</div>
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <!-- Customizador Livre de Cores -->
+                <div class="pt-6 border-t" style="border-color: var(--sf-border)">
+                    <h3 class="text-sm font-bold uppercase tracking-wider mb-4 flex items-center gap-2" style="color: var(--sf-muted)">
+                        <span class="w-2 h-2 rounded-full" style="background: var(--sf-secondary)"></span>
+                        Personalização Livre de Cores (HEX da Marca)
+                    </h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="p-4 rounded-2xl border flex items-center justify-between gap-4" style="background: var(--sf-surface-2); border-color: var(--sf-border)">
+                            <div>
+                                <label class="block text-sm font-bold" style="color: var(--sf-ink)">Cor Primária da Clínica</label>
+                                <span class="text-xs font-mono font-semibold" style="color: var(--sf-primary)">@SettingsService.PrimaryColor</span>
+                                <span class="block text-[11px] mt-0.5" style="color: var(--sf-muted)">Botões principais, curvas, agulha e destaques</span>
+                            </div>
+                            <input type="color"
+                                   value="@SettingsService.PrimaryColor"
+                                   @oninput="OnPrimaryColorInput"
+                                   class="h-12 w-16 rounded-xl border cursor-pointer bg-transparent"
+                                   style="border-color: var(--sf-border)" />
+                        </div>
+
+                        <div class="p-4 rounded-2xl border flex items-center justify-between gap-4" style="background: var(--sf-surface-2); border-color: var(--sf-border)">
+                            <div>
+                                <label class="block text-sm font-bold" style="color: var(--sf-ink)">Cor Secundária / Indicadores</label>
+                                <span class="text-xs font-mono font-semibold" style="color: var(--sf-secondary)">@SettingsService.SecondaryColor</span>
+                                <span class="block text-[11px] mt-0.5" style="color: var(--sf-muted)">Comissões, metas batidas, voz IA e status ativos</span>
+                            </div>
+                            <input type="color"
+                                   value="@SettingsService.SecondaryColor"
+                                   @oninput="OnSecondaryColorInput"
+                                   class="h-12 w-16 rounded-xl border cursor-pointer bg-transparent"
+                                   style="border-color: var(--sf-border)" />
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Identidade -->
+                <div class="pt-6 border-t" style="border-color: var(--sf-border)">
+                    <h3 class="text-lg font-semibold text-gray-700 mb-4 flex items-center gap-2">
+                        <span class="w-2 h-6 rounded-full" style="background: var(--sf-primary)"></span>
+                        Identidade e Especialidade
+                    </h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Ramo de Atividade</label>
+                            <select @bind="SettingsService.BusinessType" class="w-full px-4 py-2.5 border border-gray-300 rounded-xl outline-none bg-white">
+                                <option value="@BusinessType.Health">Saúde (Fisioterapia, Pilates, Dentista, Psicólogo)</option>
+                                <option value="@BusinessType.Beauty" disabled>Beleza (Em breve)</option>
+                                <option value="@BusinessType.Art" disabled>Arte e Estilo (Em breve)</option>
+                                <option value="@BusinessType.Services" disabled>Serviços Gerais (Em breve)</option>
+                            </select>
+                            <p class="text-[10px] text-gray-400 mt-1">Isso altera os termos usados no sistema (ex: Paciente vs Cliente).</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Título do Sistema</label>
+                            <input type="text" @bind="SettingsService.AppTitle" class="w-full px-4 py-2.5 border border-gray-300 rounded-xl outline-none" placeholder="Ex: PetFlow" />
+                        </div>
+
+                         <div class="col-span-1 md:col-span-2">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Título do Menu</label>
+                            <input type="text" @bind="SettingsService.SidebarTitle" class="w-full px-4 py-2.5 border border-gray-300 rounded-xl outline-none" placeholder="Ex: Studio Pilates" />
+                        </div>
+
+                        <div class="col-span-1 md:col-span-2">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Logo do Sistema (PNG transparente recomendado)</label>
+                            <div class="flex flex-col md:flex-row gap-6 items-start">
+                                <div class="flex-1 w-full">
+                                    <div class="relative flex items-center justify-center w-full">
+                                        <label class="flex flex-col items-center justify-center w-full h-32 border-2 border-gray-300 border-dashed rounded-xl cursor-pointer bg-gray-50 hover:bg-gray-100 transition-colors">
+                                            <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                                                <svg class="w-8 h-8 mb-3 text-gray-500" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 16">
+                                                    <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 13h3a3 3 0 0 0 0-6h-.025A5.56 5.56 0 0 0 16 6.5 5.5 5.5 0 0 0 5.207 5.021C5.137 5.017 5.071 5 5 5a4 4 0 0 0 0 8h2.167M10 15V6m0 0L8 8m2-2 2 2"/>
+                                                </svg>
+                                                <p class="mb-1 text-sm text-gray-500"><span class="font-semibold">Clique para fazer upload</span></p>
+                                                <p class="text-xs text-gray-400">PNG, JPG ou WEBP (Máx. 2MB)</p>
+                                            </div>
+                                            <InputFile OnChange="HandleLogoUpload" class="hidden" accept="image/*" />
+                                        </label>
+                                    </div>
+                                    <div class="mt-2 flex items-center gap-2">
+                                        <input type="text" @bind="SettingsService.LogoUrl" class="flex-1 text-xs px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-gray-500" placeholder="URL da Logo" />
+                                        <p class="text-[10px] text-gray-400">Ou cole uma URL direta</p>
+                                    </div>
+                                </div>
+                                
+                                @if (!string.IsNullOrEmpty(SettingsService.LogoUrl))
+                                {
+                                    <div class="w-32 h-32 border rounded-2xl bg-white flex items-center justify-center p-4 shadow-inner" style="border-color: var(--sf-border)">
+                                        <img src="@SettingsService.GetFullLogoUrl()" class="max-w-full max-h-full object-contain" />
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Card de Instalação do Aplicativo PWA -->
+                <div class="mt-6 p-5 rounded-2xl border bg-slate-50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4" style="border-color: var(--sf-border)">
+                    <div class="flex items-center gap-3.5">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg"
+                             style="background: rgba(var(--sf-primary-rgb), 0.15); color: var(--sf-primary);">
+                            📲
+                        </div>
+                        <div>
+                            <h4 class="text-sm font-bold text-slate-900">Aplicativo Instalável (PWA)</h4>
+                            <p class="text-xs text-slate-500">Instale o PetFlow como app nativo no celular (Android/iOS) ou computador sem ocupar espaço.</p>
+                        </div>
+                    </div>
+                    <div class="w-full sm:w-auto shrink-0">
+                        <PetFlow.Blazor.Components.UI.PwaInstallButton
+                            ButtonText="Instalar App no Dispositivo"
+                            CssClass="sf-btn-primary px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-xs" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-8 flex justify-end">
+                <button @onclick="Save" disabled="@isSaving" class="sf-btn-primary font-bold py-3 px-8 rounded-xl flex items-center gap-2 disabled:opacity-50">
+                    @(isSaving ? "Salvando..." : "Salvar Aparência & Paleta")
+                </button>
+            </div>
+        </div>
+    }
+
+        <!-- Clinic Data -->
+        <div class="bg-white rounded-xl shadow-md p-4 sm:p-8">
+            <h2 class="text-xl sm:text-2xl font-bold text-gray-800 mb-6 flex items-center gap-2">
+                <svg class="w-6 h-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                </svg>
+                Dados da Clínica
+            </h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Nome Comercial/Fantasia</label>
+                    <input type="text" @bind="SettingsService.ClinicName" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">CNPJ / CPF</label>
+                    <input type="text" @bind="SettingsService.ClinicDocument" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="00.000.000/0000-00" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Telefone de Contato</label>
+                    <input type="text" @bind="SettingsService.ClinicPhone" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="(00) 00000-0000" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">E-mail Comercial</label>
+                    <input type="email" @bind="SettingsService.ClinicEmail" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="contato@clinica.com" />
+                </div>
+
+                <!-- Fuso Horário da Clínica -->
+                <div class="col-span-1 md:col-span-2 p-4 bg-gradient-to-r from-blue-50/70 to-indigo-50/70 rounded-xl border border-blue-100/80 shadow-sm">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-800 flex items-center gap-1.5">
+                                <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                Fuso Horário da Agenda
+                            </label>
+                            <p class="text-xs text-gray-500 mt-0.5">Determina o fuso base dos agendamentos e sincronização com Google Calendar.</p>
+                        </div>
+                        <button type="button" @onclick="DetectBrowserTimeZone" class="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-white hover:bg-blue-50 border border-blue-200 rounded-lg shadow-sm transition-all duration-150 active:scale-[0.98] hover:shadow">
+                            <svg class="w-3.5 h-3.5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            Detectar deste dispositivo
+                        </button>
+                    </div>
+                    <div class="relative">
+                        <select @bind="SettingsService.ClinicTimeZoneId" class="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm text-gray-800 shadow-inner font-medium">
+                            @foreach (var tz in TimeZoneHelper.AvailableTimeZones)
+                            {
+                                <option value="@tz.Id">@tz.DisplayName</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-8 pt-8 border-t">
+                <h3 class="text-lg font-bold text-gray-800 mb-6 flex items-center gap-2">
+                    <svg class="w-5 h-5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                    Endereço da Clínica
+                </h3>
+
+                <div class="grid grid-cols-1 md:grid-cols-6 gap-6">
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">CEP</label>
+                        <div class="flex gap-2">
+                            <input type="text" @bind="SettingsService.ClinicZipCode" @onblur="LookupCep" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="00000-000" />
+                            @if (_isLookingUpCep)
+                            {
+                                <div class="flex items-center px-2">
+                                    <div class="animate-spin h-5 w-5 border-2 border-blue-600 border-t-transparent rounded-full"></div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                    <div class="md:col-span-3">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Logradouro (Rua/Av)</label>
+                        <input type="text" @bind="SettingsService.ClinicStreet" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                    </div>
+                    <div class="md:col-span-1">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Número</label>
+                        <input type="text" @bind="SettingsService.ClinicNumber" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Complemento</label>
+                        <input type="text" @bind="SettingsService.ClinicComplement" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Bairro</label>
+                        <input type="text" @bind="SettingsService.ClinicNeighborhood" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                    </div>
+                    <div class="md:col-span-1">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Cidade</label>
+                        <input type="text" @bind="SettingsService.ClinicCity" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                    </div>
+                    <div class="md:col-span-1">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Estado</label>
+                        <input type="text" @bind="SettingsService.ClinicState" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" maxlength="2" />
+                    </div>
+                    <div class="md:col-span-6">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Link do Google Maps</label>
+                        <div class="flex gap-2">
+                            <span class="inline-flex items-center px-3 rounded-l-md border border-r-0 border-gray-300 bg-gray-50 text-gray-500 text-sm">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                                </svg>
+                            </span>
+                            <input type="text" @bind="SettingsService.ClinicGoogleMapsUrl" class="flex-1 min-w-0 block w-full px-4 py-2 rounded-none rounded-r-lg border border-gray-300 focus:ring-2 focus:ring-blue-500 outline-none" placeholder="https://goo.gl/maps/..." />
+                        </div>
+                        <p class="text-[10px] text-gray-400 mt-1">Cole aqui o link de compartilhamento do Google Maps para sua clínica.</p>
+                    </div>
+                
+                    <div class="md:col-span-6">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Link de Avaliação do Google</label>
+                        <div class="flex gap-2">
+                             <span class="inline-flex items-center px-3 rounded-l-md border border-r-0 border-gray-300 bg-gray-50 text-gray-500 text-sm">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+                                </svg>
+                            </span>
+                            <input type="text" @bind="SettingsService.ClinicGoogleReviewUrl" class="flex-1 min-w-0 block w-full px-4 py-2 rounded-none rounded-r-lg border border-gray-300 focus:ring-2 focus:ring-blue-500 outline-none" placeholder="https://g.page/r/..." />
+                        </div>
+                        <p class="text-[10px] text-gray-400 mt-1">Cole aqui o link direto para avaliação (no Perfil da Empresa no Google: Solicitar avaliações).</p>
+                    </div>
+                </div>
+
+                <!-- Card de Instalação do Aplicativo PWA -->
+                <div class="mt-6 p-5 rounded-2xl border bg-slate-50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4" style="border-color: var(--sf-border)">
+                    <div class="flex items-center gap-3.5">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg"
+                             style="background: rgba(var(--sf-primary-rgb), 0.15); color: var(--sf-primary);">
+                            📲
+                        </div>
+                        <div>
+                            <h4 class="text-sm font-bold text-slate-900">Aplicativo Instalável (PWA)</h4>
+                            <p class="text-xs text-slate-500">Instale o PetFlow como app nativo no celular (Android/iOS) ou computador sem ocupar espaço.</p>
+                        </div>
+                    </div>
+                    <div class="w-full sm:w-auto shrink-0">
+                        <PetFlow.Blazor.Components.UI.PwaInstallButton
+                            ButtonText="Instalar App no Dispositivo"
+                            CssClass="sf-btn-primary px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-xs" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-8 flex justify-end">
+                <button @onclick="Save" disabled="@isSaving" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-lg transition-all flex items-center gap-2 shadow-lg disabled:opacity-50">
+                    @(isSaving ? "Salvando..." : "Salvar Dados da Clínica")
+                </button>
+            </div>
+        </div>
+    }
+
+    <!-- Configuração da Anamnese -->
+    @if (_userRoles.Contains("Admin") || _userRoles.Contains("Professional"))
+    {
+        <div class="bg-white rounded-xl shadow-md p-4 sm:p-8">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+                <h2 class="text-xl sm:text-2xl font-bold text-gray-800 flex items-center gap-2">
+                    <svg class="w-6 h-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Questionário de Anamnese
+                </h2>
+                <button @onclick="AddQuestion" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition-all shadow-md">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                    </svg>
+                    Adicionar Pergunta
+                </button>
+            </div>
+
+            <p class="text-gray-500 text-sm mb-8">
+                Defina as perguntas que os pacientes responderão. Você pode arrastar para reordenar (em breve) ou usar as setas.
+            </p>
+
+            <div class="max-h-[600px] overflow-y-auto pr-2 custom-scrollbar">
+                @if (_questions == null)
+                {
+                    <div class="flex justify-center p-8">
+                        <div class="animate-spin h-8 w-8 border-4 border-purple-600 border-t-transparent rounded-full"></div>
+                    </div>
+                }
+                else if (!_questions.Any())
+                {
+                    <div class="text-center p-8 bg-gray-50 rounded-xl border-2 border-dashed border-gray-200">
+                        <p class="text-gray-400">Nenhuma pergunta configurada. Clique em adicionar para começar.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="space-y-4">
+                        @foreach (var question in _questions.OrderBy(q => q.DisplayOrder))
+                        {
+                            <div class="group bg-gray-50 hover:bg-white border hover:border-purple-200 rounded-xl p-4 transition-all hover:shadow-md flex flex-col md:flex-row gap-4 items-start md:items-center">
+                                <div class="flex items-center gap-2 text-gray-400">
+                                    <button @onclick="() => MoveQuestion(question, -1)" class="hover:text-purple-600 transition-colors">
+                                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
+                                        </svg>
+                                    </button>
+                                    <button @onclick="() => MoveQuestion(question, 1)" class="hover:text-purple-600 transition-colors">
+                                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                        </svg>
+                                    </button>
+                                </div>
+
+                                <div class="flex-1 w-full space-y-3">
+                                    <div class="flex flex-col md:flex-row gap-4">
+                                        <div class="flex-1">
+                                            <input type="text" @bind="question.Text" placeholder="Texto da pergunta..." class="w-full bg-transparent border-b border-gray-200 focus:border-purple-500 outline-none py-1 transition-all" />
+                                        </div>
+                                        <div class="flex gap-2 items-center">
+                                            <select @bind="question.Type" class="text-sm border-gray-200 border rounded-lg px-2 py-1 outline-none focus:ring-1 focus:ring-purple-500">
+                                                <option value="@QuestionType.ShortText">Texto Curto</option>
+                                                <option value="@QuestionType.LongText">Texto Longo</option>
+                                                <option value="@QuestionType.YesNo">Sim/Não</option>
+                                                <option value="@QuestionType.Date">Data</option>
+                                                <option value="@QuestionType.Number">Número</option>
+                                            </select>
+                                            
+                                            <label class="flex items-center gap-2 px-3 py-1 bg-white border border-gray-200 rounded-lg cursor-pointer">
+                                                <input type="checkbox" @bind="question.IsRequired" class="rounded text-purple-600 focus:ring-purple-500" />
+                                                <span class="text-xs font-medium text-gray-600">Obrigatória</span>
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <button @onclick="() => RemoveQuestion(question)" class="p-2 text-gray-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all opacity-0 group-hover:opacity-100">
+                                    <svg class="w-5 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                    </svg>
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="mt-8 pt-6 border-t flex justify-end">
+                <button @onclick="SaveAnamnesisQuestions" disabled="@_isSavingAnamnesis" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 px-8 rounded-lg transition-all flex items-center gap-2 shadow-lg disabled:opacity-50">
+                    @(_isSavingAnamnesis ? "Salvando..." : "Salvar Questionário")
+                </button>
+            </div>
+        </div>
+    }
+
+    <!-- Integrações -->
+    @if (_userRoles.Contains("Admin") || _userRoles.Contains("Professional"))
+    {
+        <div class="bg-white rounded-xl shadow-md p-8">
+            <h2 class="text-2xl font-bold text-gray-800 mb-6">Integrações Externas</h2>
+            
+            <div class="border rounded-2xl p-6 flex flex-col md:flex-row items-center justify-between gap-6 bg-gray-50 border-gray-100">
+                <div class="flex items-center gap-5">
+                    <div class="w-20 h-20 bg-white rounded-2xl flex items-center justify-center shadow-sm border border-gray-100 p-4">
+                        <img src="https://upload.wikimedia.org/wikipedia/commons/a/a5/Google_Calendar_icon_%282020%29.svg" alt="Google Calendar" class="w-full h-full" />
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-bold text-gray-900">Google Calendar</h3>
+                        <p class="text-sm text-gray-500 mb-3">Sincronização bidirecional de agendamentos.</p>
+                        @if (_integrationStatus.IsGoogleCalendarConnected)
+                        {
+                            <div class="mt-4 p-4 bg-green-50 rounded-lg border border-green-200">
+                                <div class="flex items-center gap-3">
+                                    <div class="bg-green-100 p-2 rounded-full">
+                                        <svg class="w-6 h-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                                        </svg>
+                                    </div>
+                                    <div>
+                                        <h4 class="font-medium text-green-900">Google Calendar Conectado</h4>
+                                        <p class="text-sm text-green-700">
+                                            Sincronizando com a agenda: <strong>PetFlow</strong>
+                                        </p>
+                                        @if (!string.IsNullOrEmpty(_integrationStatus.GoogleEmail))
+                                        {
+                                            <p class="text-xs text-green-600 mt-1">Conta: @_integrationStatus.GoogleEmail</p>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="text-gray-400 bg-gray-200 px-3 py-1 rounded-full text-[10px] font-bold w-fit">
+                                DESCONECTADO
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="w-full md:w-auto flex flex-col gap-3">
+                    @if (_integrationStatus.IsGoogleCalendarConnected)
+                    {
+                        <button @onclick="SyncExistingAppointments" disabled="@_isSyncing" class="w-full md:w-auto px-6 py-3 bg-green-600 hover:bg-green-700 text-white rounded-xl transition-all font-bold text-sm shadow-md flex items-center justify-center gap-2 disabled:opacity-50">
+                            <svg class="w-4 h-4 @(_isSyncing ? "animate-spin" : "")" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                            </svg>
+                            @(_isSyncing ? "Sincronizando..." : "Sincronizar Agendamentos")
+                        </button>
+                        <button @onclick="DisconnectGoogle" class="w-full md:w-auto px-6 py-3 text-red-600 hover:bg-red-50 border border-red-200 rounded-xl transition-colors font-bold text-sm">
+                            Desconectar Agenda
+                        </button>
+                    }
+                    else
+                    {
+                        <button @onclick="ConnectGoogle" class="w-full md:w-auto px-8 py-3 bg-[#4285F4] hover:bg-blue-600 text-white rounded-xl transition-all font-bold flex items-center justify-center gap-3 shadow-md hover:shadow-lg">
+                            <img src="https://www.gstatic.com/images/branding/product/1x/gsa_512dp.png" class="w-5 h-5 brightness-0 invert" />
+                            Conectar com Google
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_userRoles.Contains("Admin"))
+    {
+        <!-- Assinatura PetFlow -->
+        <div class="bg-white rounded-xl shadow-md p-8 border-2 border-dashed border-gray-100 opacity-80 relative overflow-hidden">
+            <!-- Development Badge -->
+            <div class="absolute top-4 right-[-35px] bg-amber-500 text-white text-[10px] font-bold py-1 px-10 rotate-45 shadow-sm">
+                EM DESENVOLVIMENTO
+            </div>
+
+            <h2 class="text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
+                <svg class="w-6 h-6 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                </svg>
+                Mensalidade PetFlow
+            </h2>
+            <p class="text-sm text-gray-500 mb-6">Gerencie o plano da sua clínica e faturas do sistema.</p>
+            
+            <div class="bg-gray-50 rounded-2xl p-6 border border-gray-100 flex flex-col md:flex-row items-center justify-between gap-6">
+                <div class="flex items-center gap-4">
+                    <div class="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm">
+                        <svg class="w-6 h-6 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-gray-700">Configurações de Faturamento</h3>
+                        <p class="text-xs text-gray-400">Em breve você poderá gerenciar cartões e pagamentos aqui.</p>
+                    </div>
+                </div>
+                <button disabled class="px-6 py-2 bg-gray-200 text-gray-400 rounded-lg font-bold text-sm cursor-not-allowed">
+                    Acessar Painel
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- Modal Alterar Senha -->
+@if (_showPasswordModal)
+{
+    <div class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div class="bg-blue-600 p-6 text-white text-center">
+                <h3 class="text-xl font-bold">Alterar sua Senha</h3>
+                <p class="text-blue-100 text-sm opacity-80 mt-1">Sua segurança é nossa prioridade.</p>
+            </div>
+            
+            <div class="p-8 space-y-6">
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Senha Atual</label>
+                    <input type="password" @bind="_changePasswordDto.CurrentPassword" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all" />
+                </div>
+                
+                <div class="space-y-4 pt-2">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Nova Senha</label>
+                        <input type="password" @bind="_changePasswordDto.NewPassword" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Confirmar Nova Senha</label>
+                        <input type="password" @bind="_changePasswordDto.ConfirmPassword" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all" />
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrEmpty(_passwordError))
+                {
+                    <div class="p-3 bg-red-50 text-red-600 text-xs rounded-lg border border-red-100 animate-pulse">
+                        @_passwordError
+                    </div>
+                }
+
+                <div class="flex gap-3 pt-4">
+                    <button @onclick="() => { _showPasswordModal = false; _passwordError = null; }" class="flex-1 py-3 border border-gray-200 text-gray-500 font-bold rounded-xl hover:bg-gray-50 transition-colors">
+                        Cancelar
+                    </button>
+                    <button @onclick="HandleChangePassword" disabled="@_isSavingPassword" class="flex-1 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition-colors shadow-lg disabled:opacity-50">
+                        @(_isSavingPassword ? "Salvando..." : "Confirmar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private IntegrationStatusDto _integrationStatus = new();
+    private bool _showPasswordModal = false;
+    private ChangePasswordDto _changePasswordDto = new();
+    private string? _passwordError;
+    private bool _isSavingPassword = false;
+    private bool _isSyncing = false;
+    private bool _isLookingUpCep = false;
+    private bool _isImpersonating = false;
+    private List<string> _userRoles = new();
+    private List<GoogleCalendarListEntryDto>? _availableCalendars;
+    private List<AnamnesisQuestionDto>? _questions;
+    private bool _isSavingAnamnesis = false;
+
+    private async Task LookupCep()
+    {
+        if (string.IsNullOrWhiteSpace(SettingsService.ClinicZipCode)) return;
+        
+        try
+        {
+            _isLookingUpCep = true;
+            var result = await CepService.BuscarCep(SettingsService.ClinicZipCode);
+            if (result != null)
+            {
+                SettingsService.ClinicStreet = result.logradouro;
+                SettingsService.ClinicNeighborhood = result.bairro;
+                SettingsService.ClinicCity = result.localidade;
+                SettingsService.ClinicState = result.uf;
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error looking up CEP: {ex.Message}");
+        }
+        finally
+        {
+            _isLookingUpCep = false;
+        }
+    }
+
+    private async Task DetectBrowserTimeZone()
+    {
+        try
+        {
+            var detected = await JS.InvokeAsync<string>("eval", "Intl.DateTimeFormat().resolvedOptions().timeZone");
+            if (!string.IsNullOrWhiteSpace(detected))
+            {
+                SettingsService.ClinicTimeZoneId = detected;
+                Snackbar.Add($"Fuso horário detectado: {detected}", Severity.Info);
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Não foi possível detectar o fuso horário automaticamente.", Severity.Warning);
+            Console.WriteLine($"Error detecting timezone: {ex.Message}");
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _isImpersonating = await AuthService.IsImpersonatingAsync();
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            _userRoles = user.Claims
+                .Where(c => c.Type == System.Security.Claims.ClaimTypes.Role)
+                .Select(c => c.Value)
+                .ToList();
+        }
+
+        await SettingsService.LoadSettingsAsync();
+        try
+        {
+            _integrationStatus = await IntegrationService.GetStatusAsync();
+            if (_integrationStatus.IsGoogleCalendarConnected)
+            {
+                await LoadCalendars();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading settings/integrations: {ex.Message}");
+        }
+
+        await LoadAnamnesisQuestions();
+    }
+
+    private async Task LoadAnamnesisQuestions()
+    {
+        try
+        {
+            _questions = (await AnamnesisService.GetQuestionsAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Erro ao carregar perguntas da anamnese.", Severity.Error);
+            Console.WriteLine($"Error loading anamnesis questions: {ex.Message}");
+        }
+    }
+
+    private void AddQuestion()
+    {
+        if (_questions == null) _questions = new();
+        
+        var maxOrder = _questions.Any() ? _questions.Max(q => q.DisplayOrder) : 0;
+        
+        _questions.Add(new AnamnesisQuestionDto 
+        { 
+            Text = "", 
+            Type = QuestionType.ShortText, 
+            IsRequired = false, 
+            DisplayOrder = maxOrder + 1 
+        });
+    }
+
+    private void RemoveQuestion(AnamnesisQuestionDto question)
+    {
+        _questions?.Remove(question);
+        // Re-order remaining questions
+        if (_questions != null)
+        {
+            for (int i = 0; i < _questions.Count; i++)
+            {
+                _questions[i].DisplayOrder = i + 1;
+            }
+        }
+    }
+
+    private void MoveQuestion(AnamnesisQuestionDto question, int direction)
+    {
+        if (_questions == null) return;
+        
+        var index = _questions.IndexOf(question);
+        var nextIndex = index + direction;
+        
+        if (nextIndex >= 0 && nextIndex < _questions.Count)
+        {
+            var other = _questions[nextIndex];
+            
+            // Swap display orders
+            var tempOrder = question.DisplayOrder;
+            question.DisplayOrder = other.DisplayOrder;
+            other.DisplayOrder = tempOrder;
+            
+            // Re-sort the list if needed or just let the OrderBy handle it in the UI
+            StateHasChanged();
+        }
+    }
+
+    private async Task SaveAnamnesisQuestions()
+    {
+        if (_questions == null) return;
+
+        if (_questions.Any(q => string.IsNullOrWhiteSpace(q.Text)))
+        {
+            Snackbar.Add("Preencha o texto de todas as perguntas.", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            _isSavingAnamnesis = true;
+            await AnamnesisService.SaveQuestionsAsync(_questions);
+            Snackbar.Add("Questionário salvo com sucesso!", Severity.Success);
+            await LoadAnamnesisQuestions(); // Reload to get IDs etc
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Erro ao salvar questionário.", Severity.Error);
+            Console.WriteLine($"Error saving anamnesis questions: {ex.Message}");
+        }
+        finally
+        {
+            _isSavingAnamnesis = false;
+        }
+    }
+
+    private async Task LoadCalendars()
+    {
+        try
+        {
+            _availableCalendars = await IntegrationService.GetCalendarsAsync();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading calendars: {ex.Message}");
+        }
+    }
+
+    private async Task HandleCalendarSelection(ChangeEventArgs e)
+    {
+        var selectedId = e.Value?.ToString();
+        if (string.IsNullOrEmpty(selectedId)) return;
+
+        try
+        {
+            var updateDto = new UpdateCalendarSettingsDto();
+
+            if (selectedId == "__NEW__")
+            {
+                updateDto.CreateNew = true;
+                updateDto.NewCalendarName = SettingsService.AppTitle ?? "PetFlow Agenda";
+                Snackbar.Add("Criando nova agenda no Google...", Severity.Info);
+            }
+            else
+            {
+                updateDto.CalendarId = selectedId;
+                updateDto.CreateNew = false;
+            }
+
+            await IntegrationService.UpdateCalendarSettingsAsync(updateDto);
+            
+            // Refresh status to confirm change
+            _integrationStatus = await IntegrationService.GetStatusAsync();
+            
+            // Reload list in case we created a new one
+            await LoadCalendars();
+            
+            Snackbar.Add("Agenda de destino atualizada!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao atualizar agenda: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private string TranslateRole(string role)
+    {
+        return role switch
+        {
+            "Admin" => "Administrador",
+            "Professional" => "Profissional",
+            "Secretary" => "Secretária",
+            _ => role
+        };
+    }
+
+    private bool isSaving = false;
+
+    private void SelectPalette(string key)
+    {
+        SettingsService.ApplyPalette(key);
+        StateHasChanged();
+    }
+
+    private void OnPrimaryColorInput(ChangeEventArgs e)
+    {
+        SettingsService.SetCustomColors(e.Value?.ToString(), null);
+        StateHasChanged();
+    }
+
+    private void OnSecondaryColorInput(ChangeEventArgs e)
+    {
+        SettingsService.SetCustomColors(null, e.Value?.ToString());
+        StateHasChanged();
+    }
+
+    private async Task Save()
+    {
+        try 
+        {
+            isSaving = true;
+            await SettingsService.SaveSettingsAsync();
+            Snackbar.Add("Configurações salvas com sucesso!", Severity.Success);
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task HandleLogoUpload(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+
+        if (file.Size > 2 * 1024 * 1024)
+        {
+            Snackbar.Add("O arquivo deve ter no máximo 2MB.", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            using var stream = file.OpenReadStream(2 * 1024 * 1024);
+            var url = await SettingsService.UploadLogoAsync(stream, file.Name);
+            
+            if (!string.IsNullOrEmpty(url))
+            {
+                Snackbar.Add("Logo carregada com sucesso!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Erro ao carregar a logo.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task HandleChangePassword()
+    {
+        if (_changePasswordDto.NewPassword != _changePasswordDto.ConfirmPassword)
+        {
+            _passwordError = "As senhas não coincidem.";
+            return;
+        }
+
+        _isSavingPassword = true;
+        _passwordError = null;
+
+        try
+        {
+            var success = await SettingsService.ChangePasswordAsync(_changePasswordDto);
+            if (success)
+            {
+                Snackbar.Add("Senha alterada com sucesso!", Severity.Success);
+                _showPasswordModal = false;
+                _changePasswordDto = new();
+            }
+            else
+            {
+                _passwordError = "Erro ao alterar senha. Verifique sua senha atual.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _passwordError = ex.Message;
+        }
+        finally
+        {
+            _isSavingPassword = false;
+        }
+    }
+
+    private async Task ConnectGoogle()
+    {
+        try
+        {
+            var callbackUrl = NavigationManager.BaseUri + "google-callback";
+            var authUrl = await IntegrationService.GetGoogleAuthUrlAsync(callbackUrl);
+            
+            if (!string.IsNullOrEmpty(authUrl))
+            {
+                NavigationManager.NavigateTo(authUrl);
+            }
+            else
+            {
+                Snackbar.Add("Não foi possível iniciar a conexão.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao conectar: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DisconnectGoogle()
+    {
+        try
+        {
+            await IntegrationService.DisconnectGoogleAsync();
+            _integrationStatus.IsGoogleCalendarConnected = false;
+            _availableCalendars = null; // Clear list
+            Snackbar.Add("Google Agenda desconectado.", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao desconectar: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SyncExistingAppointments()
+    {
+        try
+        {
+            _isSyncing = true;
+            await AppointmentService.SyncGoogleAsync();
+            Snackbar.Add("Agendamentos sincronizados com sucesso!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao sincronizar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isSyncing = false;
+        }
+    }
+}

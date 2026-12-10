@@ -1,0 +1,553 @@
+@using PetFlow.Shared.DTOs.Patients
+@using PetFlow.Shared.DTOs.Operations
+@using PetFlow.Blazor.Components.UI
+
+@using PetFlow.Blazor.Components.Patients
+@inject ICepService CepService
+@inject ClientSettingsService SettingsService
+@inject IOperationsService OperationsService
+@inject ISnackbar Snackbar
+
+
+<Modal IsOpen="IsOpen" 
+       OnClose="Close" 
+       Size="large"
+       Title="@(IsEdit ? $"Ficha do {SettingsService.GetPatientLabel()}" : $"Novo {SettingsService.GetPatientLabel()}")">
+    <ChildContent>
+        <!-- Tabs Header -->
+        @if (IsEdit)
+        {
+            <div class="sticky top-0 bg-white dark:bg-slate-900 z-10 flex border-b border-gray-200 dark:border-slate-800 mb-4 overflow-x-auto whitespace-nowrap scrollbar-hide pt-1 pb-1">
+                <button class="px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px focus:outline-none @(activeTab == "data" ? "border-blue-500 text-blue-600" : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300")"
+                        @onclick="@(() => activeTab = "data")">
+                    Dados Cadastrais
+                </button>
+                <button class="px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px focus:outline-none @(activeTab == "plans" ? "border-blue-500 text-blue-600" : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300")"
+                        @onclick="@(() => activeTab = "plans")">
+                    Planos
+                </button>
+                <button class="px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px focus:outline-none @(activeTab == "evolutions" ? "border-blue-500 text-blue-600" : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300")"
+                        @onclick="@(() => activeTab = "evolutions")">
+                    @SettingsService.GetEvolutionLabel()
+                </button>
+                <button class="px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px focus:outline-none @(activeTab == "anamnesis" ? "border-blue-500 text-blue-600" : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300")"
+                        @onclick="@(() => activeTab = "anamnesis")">
+                    Anamnese
+                </button>
+                <button class="px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px focus:outline-none @(activeTab == "contracts" ? "border-blue-500 text-blue-600" : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300")"
+                        @onclick="@(() => activeTab = "contracts")">
+                    Contratos
+                </button>
+            </div>
+        }
+
+        @if (activeTab == "data")
+        {
+            <div class="space-y-4 p-1">
+                <!-- Nome e Apelido -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="md:col-span-2">
+                        <Input Label="Nome Completo" 
+                               @bind-Value="Model.FullName" 
+                               Placeholder="Ex: Ana Silva"
+                               Required="true" />
+                    </div>
+                    <div>
+                        <Input Label="Apelido" 
+                               @bind-Value="Model.Nickname" 
+                               Placeholder="Ex: Aninha" />
+                    </div>
+                </div>
+    
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <!-- Telefone (Celular) -->
+                    <Input Label="Celular" 
+                           @bind-Value="Model.Phone" 
+                           Placeholder="(00) 00000-0000"
+                           Required="true" />
+                           
+                    <!-- Nome Contato Emergência -->
+                    <Input Label="Contato Emergência" 
+                           @bind-Value="Model.EmergencyContactName" 
+                           Placeholder="Nome do contato" />
+
+                    <!-- Telefone Emergência -->
+                    <Input Label="Tel. Emergência" 
+                           @bind-Value="Model.EmergencyPhone" 
+                           Placeholder="(00) 00000-0000" />
+                           
+                    <!-- Telefone Fixo -->
+                    <Input Label="Telefone Fixo" 
+                           @bind-Value="Model.LandlinePhone" 
+                           Placeholder="(00) 0000-0000" />
+                </div>
+    
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <!-- CPF -->
+                    <Input Label="CPF" 
+                           @bind-Value="Model.CPF" 
+                           Placeholder="000.000.000-00" />
+                           
+                    <!-- RG -->
+                    <Input Label="RG" 
+                           @bind-Value="Model.RG" 
+                           Placeholder="00.000.000-0" />
+                           
+                    <!-- Email -->
+                    <Input Label="Email" 
+                           InputType="email"
+                           @bind-Value="Model.Email" 
+                           Placeholder="email@exemplo.com" />
+                </div>
+    
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <!-- Nascimento -->
+                    <Input Label="Data de Nascimento" 
+                           InputType="date" 
+                           @bind-Value="birthDateString" />
+
+                    <!-- Gênero -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Gênero</label>
+                        <select @bind="Model.Gender" class="block w-full rounded-lg border-gray-300 focus:ring-blue-500 focus:border-blue-500 text-sm transition-colors h-[42px]">
+                            <option value="">Selecione...</option>
+                            <option value="Feminino">Feminino</option>
+                            <option value="Masculino">Masculino</option>
+                            <option value="Não-binário">Não-binário</option>
+                            <option value="Prefiro não informar">Prefiro não informar</option>
+                            <option value="Outro">Outro</option>
+                        </select>
+                    </div>
+
+                    <!-- Tipo Sanguíneo -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Tipo Sanguíneo</label>
+                        <select @bind="Model.BloodType" class="block w-full rounded-lg border-gray-300 focus:ring-blue-500 focus:border-blue-500 text-sm transition-colors h-[42px]">
+                            <option value="">Selecione...</option>
+                            <option value="A+">A+</option>
+                            <option value="A-">A-</option>
+                            <option value="B+">B+</option>
+                            <option value="B-">B-</option>
+                            <option value="AB+">AB+</option>
+                            <option value="AB-">AB-</option>
+                            <option value="O+">O+</option>
+                            <option value="O-">O-</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- CAD-05: Vínculo a Clínica Terceira / Parceira -->
+                <div class="bg-slate-50/80 border border-slate-200 rounded-xl p-3">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="block text-xs font-semibold text-slate-700">Clínica Terceira / Parceira (Opcional)</label>
+                        <button type="button" @onclick="() => showQuickPartnerClinic = !showQuickPartnerClinic"
+                                class="text-[11px] font-semibold text-blue-600 hover:text-blue-800">
+                            @(showQuickPartnerClinic ? "Fechar" : "+ Nova Clínica Parceira")
+                        </button>
+                    </div>
+                    <select value="@(Model.PartnerClinicId?.ToString() ?? "")" @onchange="OnPartnerClinicChanged"
+                            class="block w-full rounded-lg border-gray-300 bg-white focus:ring-blue-500 focus:border-blue-500 text-sm h-[40px]">
+                        <option value="">Atendimento próprio (sem clínica parceira)</option>
+                        @foreach (var clinic in partnerClinics)
+                        {
+                            <option value="@clinic.Id">@clinic.Name</option>
+                        }
+                    </select>
+                    @if (showQuickPartnerClinic)
+                    {
+                        <div class="mt-2.5 flex gap-2">
+                            <input type="text" @bind="quickPartnerClinicName" placeholder="Nome da clínica parceira..."
+                                   class="flex-1 rounded-lg border-gray-300 text-sm px-3 py-1.5" />
+                            <button type="button" @onclick="QuickCreatePartnerClinic" disabled="@isCreatingPartnerClinic"
+                                    class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50">
+                                @(isCreatingPartnerClinic ? "Salvando..." : "Adicionar")
+                            </button>
+                        </div>
+                    }
+                </div>
+
+                @if (IsEdit)
+                {
+                    <!-- Data de Cadastro -->
+                    <Input Label="Data de Cadastro" 
+                           Value="@FormattedCreatedAt"
+                           Disabled="true"
+                           HelperText="Data em que o registro foi criado" />
+                }
+    
+                <h4 class="font-medium text-gray-800 mt-6 mb-2 pb-2 border-b">Endereço</h4>
+                <!-- CEP com busca automática -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">CEP</label>
+                    <div class="relative">
+                        <input type="text" 
+                               @bind="Model.ZipCode"
+                               @bind:event="oninput"
+                               @onblur="BuscarCep"
+                               maxlength="9"
+                               placeholder="00000-000"
+                               class="block w-full rounded-lg border-gray-300 focus:ring-blue-500 focus:border-blue-500 text-sm transition-colors pr-10" />
+                        @if (buscandoCep)
+                        {
+                            <div class="absolute inset-y-0 right-0 flex items-center pr-3">
+                                <svg class="animate-spin h-4 w-4 text-blue-600" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                            </div>
+                        }
+                    </div>
+                    @if (!string.IsNullOrEmpty(cepErro))
+                    {
+                        <p class="mt-1 text-sm text-red-600">@cepErro</p>
+                    }
+                </div>
+
+                <!-- Endereço -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="md:col-span-2">
+                        <Input Label="Logradouro" 
+                               @bind-Value="Model.Address" 
+                               Placeholder="Rua, Avenida..." />
+                    </div>
+                    <div>
+                        <Input Label="Número" 
+                               @bind-Value="Model.Number" 
+                               Placeholder="123" />
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <Input Label="Complemento" 
+                           @bind-Value="Model.Complement" 
+                           Placeholder="Apto, Bloco..." />
+                    <Input Label="Bairro" 
+                           @bind-Value="Model.Neighborhood" 
+                           Placeholder="Centro" />
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <Input Label="Cidade" 
+                           @bind-Value="Model.City" 
+                           Placeholder="São Paulo" />
+                    <Input Label="Estado (UF)" 
+                           @bind-Value="Model.UF" 
+                           Placeholder="SP"
+                           MaxLength="2" />
+                    <Input Label="País" 
+                           @bind-Value="Model.Country" 
+                           Placeholder="Brasil" />
+                </div>
+
+                <!-- Quadro Clínico -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">@(string.IsNullOrEmpty(SettingsService.GetHealthInfoLabel()) ? "Histórico Clínico" : SettingsService.GetHealthInfoLabel())</label>
+                    <textarea @bind="Model.ClinicalHistory"
+                              rows="8"
+                              placeholder="Descreva o histórico clínico, observações relevantes, patologias, etc..."
+                              class="block w-full rounded-lg border-gray-300 focus:ring-blue-500 focus:border-blue-500 text-sm transition-colors resize-none"></textarea>
+                </div>
+
+                <!-- CID-10 -->
+                <Cid10Selector @bind-Value="Model.Cid10Codes" />
+
+                <!-- Status Ativo/Inativo -->
+                <div class="flex items-center gap-2 p-4 bg-gray-50 rounded-lg border border-gray-200">
+                    <input type="checkbox" 
+                           id="active-checkbox-bottom"
+                           @bind="isActive"
+                           class="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 focus:ring-2" />
+                    <label for="active-checkbox-bottom" class="text-sm font-medium text-gray-700">
+                        @SettingsService.GetPatientLabel() Ativo
+                    </label>
+                    <span class="ml-auto text-xs text-gray-500">@(isActive ? "Ativo no sistema" : "Inativo no sistema")</span>
+                </div>
+
+            </div>
+        }
+        else if (activeTab == "plans" && IsEdit)
+        {
+            <PatientPlans PatientId="PatientId" />
+        }
+        else if (activeTab == "evolutions" && IsEdit)
+        {
+             <PatientEvolutions PatientId="PatientId" PatientName="@Model.FullName" />
+        }
+        else if (activeTab == "anamnesis" && IsEdit)
+        {
+             <PatientAnamnesis PatientId="PatientId" PatientName="@Model.FullName" />
+        }
+        else if (activeTab == "contracts" && IsEdit)
+        {
+             <PetFlow.Blazor.Components.Patients.PatientContractsTab PatientId="PatientId" PatientName="@Model.FullName" />
+        }
+    </ChildContent>
+    
+    <Footer>
+        <div class="flex flex-col-reverse sm:flex-row sm:justify-end w-full gap-3 sm:gap-4">
+            <Button Variant="outline" OnClick="Close" FullWidth="true" AdditionalClasses="sm:w-auto">
+                @(activeTab == "evolutions" || activeTab == "plans" || activeTab == "anamnesis" || activeTab == "contracts" ? "Fechar" : "Cancelar")
+            </Button>
+            
+            @if (activeTab == "data")
+            {
+                <Button Variant="primary" OnClick="Submit" FullWidth="true" AdditionalClasses="sm:w-auto">
+                    Salvar
+                </Button>
+            }
+        </div>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public CreatePatientDto Model { get; set; } = new();
+    [Parameter] public Guid PatientId { get; set; }
+    [Parameter] public DateTime CreatedAt { get; set; }
+    [Parameter] public bool IsEdit { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<CreatePatientDto> OnSave { get; set; }
+
+    private string FormattedCreatedAt => CreatedAt > DateTime.MinValue && CreatedAt.Year > 1900
+        ? CreatedAt.ToString("dd/MM/yyyy HH:mm")
+        : "-";
+
+    private string birthDateString = "";
+    [Parameter] public string InitialTab { get; set; } = "data";
+    private string activeTab = "data";
+
+    // Endereço e estado interno
+    private bool buscandoCep = false;
+    private string cepErro = "";
+    private bool isActive = true;
+
+    // CAD-05: Clínicas Terceiras / Parceiras
+    private List<PartnerClinicDto> partnerClinics = new();
+    private bool showQuickPartnerClinic = false;
+    private string quickPartnerClinicName = "";
+    private bool isCreatingPartnerClinic = false;
+
+    protected override void OnInitialized()
+    {
+        activeTab = InitialTab;
+    }
+
+    private async Task LoadPartnerClinicsAsync()
+    {
+        try
+        {
+            partnerClinics = await OperationsService.GetPartnerClinicsAsync();
+            StateHasChanged();
+        }
+        catch { }
+    }
+
+    private void OnPartnerClinicChanged(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString();
+        Model.PartnerClinicId = Guid.TryParse(val, out var id) ? id : null;
+    }
+
+    private async Task QuickCreatePartnerClinic()
+    {
+        if (string.IsNullOrWhiteSpace(quickPartnerClinicName)) return;
+        isCreatingPartnerClinic = true;
+        try
+        {
+            var created = await OperationsService.CreatePartnerClinicAsync(new SavePartnerClinicDto { Name = quickPartnerClinicName.Trim() });
+            if (created != null)
+            {
+                partnerClinics.Add(created);
+                partnerClinics = partnerClinics.OrderBy(c => c.Name).ToList();
+                Model.PartnerClinicId = created.Id;
+                quickPartnerClinicName = "";
+                showQuickPartnerClinic = false;
+                Snackbar.Add($"Clínica parceira '{created.Name}' cadastrada!", Severity.Success);
+            }
+        }
+        finally
+        {
+            isCreatingPartnerClinic = false;
+        }
+    }
+
+    private bool _previousIsOpen;
+    protected override void OnParametersSet()
+    {
+       if (IsOpen && !_previousIsOpen)
+       {
+           activeTab = !string.IsNullOrEmpty(InitialTab) ? InitialTab : "data";
+           showQuickPartnerClinic = false;
+           _ = LoadPartnerClinicsAsync();
+           ParseAddress();
+           
+           if (!(Model is UpdatePatientDto))
+           {
+               isActive = true;
+           }
+
+           // Format fields for display
+           Model.FullName = Model.FullName?.ToUpperInvariant() ?? "";
+           Model.Email = Model.Email?.ToLowerInvariant();
+           Model.Phone = PetFlow.Shared.Utils.DataFormatters.FormatPhone(Model.Phone ?? "");
+           Model.EmergencyPhone = PetFlow.Shared.Utils.DataFormatters.FormatPhone(Model.EmergencyPhone ?? "");
+           Model.LandlinePhone = PetFlow.Shared.Utils.DataFormatters.FormatPhone(Model.LandlinePhone ?? "");
+           Model.CPF = PetFlow.Shared.Utils.DataFormatters.FormatCPF(Model.CPF ?? "");
+           Model.RG = PetFlow.Shared.Utils.DataFormatters.FormatRG(Model.RG ?? "");
+           Model.ZipCode = PetFlow.Shared.Utils.DataFormatters.FormatCEP(Model.ZipCode ?? "");
+       }
+       _previousIsOpen = IsOpen;
+
+       if (Model.BirthDate.HasValue)
+        {
+            // Use local time for picker to avoid timezone shifts
+            birthDateString = Model.BirthDate.Value.ToString("yyyy-MM-dd");
+        }
+        else
+        {
+            birthDateString = "";
+        }
+
+        // Sync isActive with Model if it's UpdatePatientDto
+        if (Model is UpdatePatientDto updateDto)
+        {
+            isActive = updateDto.Active;
+        }
+    }
+
+    private void ParseAddress()
+    {
+        if (string.IsNullOrEmpty(Model.Address)) return;
+
+        // Se já temos CEP ou Número preenchidos, assumimos que os campos já estão separados corretamente
+        // e evitamos sobrescrever. Isso é útil porque Address agora é só o logradouro.
+        if (!string.IsNullOrEmpty(Model.ZipCode) || !string.IsNullOrEmpty(Model.Number)) return;
+
+        var parts = Model.Address.Split(',');
+        if (parts.Length > 0) Model.Address = parts[0].Trim();
+        if (parts.Length > 1) Model.Number = parts[1].Trim();
+        if (parts.Length > 2) Model.Complement = parts[2].Trim();
+        if (parts.Length > 3) Model.Neighborhood = parts[3].Trim();
+        if (parts.Length > 4) Model.City = parts[4].Trim();
+        if (parts.Length > 5) Model.UF = parts[5].Trim();
+        if (parts.Length > 6 && parts[6].Contains("CEP:")) 
+        {
+            Model.ZipCode = parts[6].Replace("CEP:", "").Trim();
+        }
+    }
+
+    private async Task BuscarCep()
+    {
+        cepErro = "";
+        
+        if (string.IsNullOrWhiteSpace(Model.ZipCode) || Model.ZipCode.Replace("-", "").Length != 8)
+        {
+            return;
+        }
+
+        buscandoCep = true;
+        StateHasChanged();
+
+        try
+        {
+            var resultado = await CepService.BuscarCep(Model.ZipCode);
+            
+            if (resultado != null)
+            {
+                Model.Address = resultado.logradouro ?? "";
+                Model.Neighborhood = resultado.bairro ?? "";
+                Model.City = resultado.localidade ?? "";
+                Model.UF = resultado.uf ?? "";
+                Model.Complement = resultado.complemento ?? "";
+            }
+            else
+            {
+                cepErro = "CEP não encontrado";
+            }
+        }
+        catch (Exception)
+        {
+            cepErro = "Erro ao buscar CEP";
+        }
+        finally
+        {
+            buscandoCep = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Close()
+    {
+        IsOpen = false;
+        await IsOpenChanged.InvokeAsync(false);
+        await OnClose.InvokeAsync();
+    }
+
+    @code {
+    // ... other code unchanged ...
+    private async Task Submit()
+    {
+        // Validate and convert birth date
+        if (!string.IsNullOrEmpty(birthDateString) && DateTime.TryParse(birthDateString, out var date))
+        {
+            Model.BirthDate = date;
+        }
+        else
+        {
+            Model.BirthDate = null;
+        }
+
+        // Apply casing
+        Model.FullName = Model.FullName?.Trim().ToUpperInvariant() ?? "";
+        Model.Email = Model.Email?.Trim().ToLowerInvariant();
+
+        // Remove masks before validation
+        var cleanedPhone = OnlyDigits(Model.Phone);
+        var cleanedEmergency = OnlyDigits(Model.EmergencyPhone);
+        var cleanedLandline = OnlyDigits(Model.LandlinePhone);
+        var cleanedCPF = OnlyDigits(Model.CPF);
+        var cleanedRG = OnlyDigits(Model.RG);
+        var cleanedCEP = OnlyDigits(Model.ZipCode);
+
+        // Client-side validation: phone is required
+        if (string.IsNullOrEmpty(cleanedPhone))
+        {
+            Snackbar.Add("O telefone é obrigatório.", Severity.Error);
+            return; // keep modal open
+        }
+
+        // Assign cleaned values back to model
+        Model.Phone = cleanedPhone;
+        Model.EmergencyPhone = cleanedEmergency;
+        Model.LandlinePhone = cleanedLandline;
+        Model.CPF = cleanedCPF;
+        Model.RG = cleanedRG;
+        Model.ZipCode = cleanedCEP;
+
+        // Sync isActive back to Model if it's UpdatePatientDto
+        if (Model is UpdatePatientDto updateDto)
+        {
+            updateDto.Active = isActive;
+        }
+
+        try
+        {
+            await OnSave.InvokeAsync(Model);
+            // Only close the modal if save succeeded
+            await Close();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private string OnlyDigits(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        return new string(value.Where(char.IsDigit).ToArray());
+    }
+}
+
+}

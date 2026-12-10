@@ -1,0 +1,201 @@
+@using PetFlow.Blazor.Services
+@inject NavigationManager NavigationManager
+@inject ClientSettingsService SettingsService
+@inject INavigationService NavService
+@implements IDisposable
+
+@{
+    var centerAction = ResolveContextualAction();
+}
+
+<!-- Mobile Bottom Navigation Bar (TH2-17 / P2: Ação Central Contextual por Tela) -->
+<nav class="md:hidden fixed bottom-0 inset-x-0 z-40 backdrop-blur-md border-t shadow-[0_-6px_24px_rgba(0,0,0,0.10)] pb-safe select-none transition-colors"
+     style="background: color-mix(in srgb, var(--sf-surface) 94%, transparent); border-color: var(--sf-border);">
+    <div class="flex items-center justify-around h-16 px-1.5 max-w-lg mx-auto relative">
+
+        <!-- 1. Agenda -->
+        <button type="button"
+                @onclick='() => NavigateTo("agenda")'
+                class="flex flex-col items-center justify-center flex-1 py-1 px-1 transition-all active:scale-95 group focus:outline-none cursor-pointer"
+                style="color: @(IsActive("agenda") ? "var(--sf-primary)" : "var(--sf-muted)")">
+            <div class="relative">
+                <svg class="w-5 h-5 transition-transform group-active:scale-90" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                @if (IsActive("agenda"))
+                {
+                    <span class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full" style="background: var(--sf-primary)"></span>
+                }
+            </div>
+            <span class="text-[10px] mt-1 tracking-tight @(IsActive("agenda") ? "font-bold" : "font-medium")">Agenda</span>
+        </button>
+
+        <!-- 2. Pacientes -->
+        <button type="button"
+                @onclick='() => NavigateTo("patients")'
+                class="flex flex-col items-center justify-center flex-1 py-1 px-1 transition-all active:scale-95 group focus:outline-none cursor-pointer"
+                style="color: @(IsActive("patients") ? "var(--sf-primary)" : "var(--sf-muted)")">
+            <div class="relative">
+                <svg class="w-5 h-5 transition-transform group-active:scale-90" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                </svg>
+                @if (IsActive("patients"))
+                {
+                    <span class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full" style="background: var(--sf-primary)"></span>
+                }
+            </div>
+            <span class="text-[10px] mt-1 tracking-tight truncate max-w-[64px] @(IsActive("patients") ? "font-bold" : "font-medium")">@SettingsService.GetPatientLabel(true)</span>
+        </button>
+
+        <!-- 3. Botão Central Contextual (Muda ação e rótulo conforme a tela; sem confusão em Mensagens/Configurações) -->
+        @if (!centerAction.IsHidden)
+        {
+            <div class="flex flex-col items-center justify-center flex-1 relative -top-3">
+                <button type="button"
+                        @onclick="() => ExecuteContextualAction(centerAction)"
+                        class="w-12 h-12 rounded-full @(centerAction.IsAi ? "sf-visor text-white border border-white/20 shadow-lg" : "sf-btn-primary") flex items-center justify-center focus:outline-none cursor-pointer active:scale-95 transition-transform"
+                        title="@centerAction.Tooltip">
+                    @if (centerAction.IsAi)
+                    {
+                        <span class="font-mono font-black text-sm tracking-tight">IA</span>
+                    }
+                    else
+                    {
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
+                        </svg>
+                    }
+                </button>
+                <span class="text-[9px] mt-0.5 font-bold tracking-tight whitespace-nowrap" style="color: var(--sf-muted)">@centerAction.Label</span>
+            </div>
+        }
+
+        <!-- 4. Painel -->
+        <button type="button"
+                @onclick='() => NavigateTo("dashboard")'
+                class="flex flex-col items-center justify-center flex-1 py-1 px-1 transition-all active:scale-95 group focus:outline-none cursor-pointer"
+                style="color: @(IsActive("dashboard") ? "var(--sf-primary)" : "var(--sf-muted)")">
+            <div class="relative">
+                <svg class="w-5 h-5 transition-transform group-active:scale-90" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+                </svg>
+                @if (IsActive("dashboard"))
+                {
+                    <span class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full" style="background: var(--sf-primary)"></span>
+                }
+            </div>
+            <span class="text-[10px] mt-1 tracking-tight @(IsActive("dashboard") ? "font-bold" : "font-medium")">Painel</span>
+        </button>
+
+        <!-- 5. Mais (Abre Gaveta Lateral) -->
+        <button type="button"
+                @onclick="HandleOpenDrawer"
+                class="flex flex-col items-center justify-center flex-1 py-1 px-1 transition-all active:scale-95 group focus:outline-none cursor-pointer"
+                style="color: @(IsDrawerActive ? "var(--sf-primary)" : "var(--sf-muted)")">
+            <div class="relative">
+                <svg class="w-5 h-5 transition-transform group-active:scale-90" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" />
+                </svg>
+            </div>
+            <span class="text-[10px] mt-1 tracking-tight @(IsDrawerActive ? "font-bold" : "font-medium")">Mais</span>
+        </button>
+
+    </div>
+</nav>
+
+@code {
+    [Parameter] public EventCallback OnOpenDrawer { get; set; }
+    [Parameter] public EventCallback OnQuickNew { get; set; }
+    [Parameter] public bool IsDrawerActive { get; set; }
+
+    private string currentPath = "";
+
+    private record CenterAction(string Label, string Tooltip, string TargetRoute, bool IsAi = false, bool IsHidden = false);
+
+    protected override void OnInitialized()
+    {
+        UpdateCurrentPath();
+        NavigationManager.LocationChanged += HandleLocationChanged;
+        SettingsService.OnChange += StateHasChanged;
+    }
+
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        UpdateCurrentPath();
+        StateHasChanged();
+    }
+
+    private void UpdateCurrentPath()
+    {
+        var relativeUri = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+        var queryIndex = relativeUri.IndexOf('?');
+        currentPath = queryIndex >= 0 ? relativeUri.Substring(0, queryIndex) : relativeUri;
+        currentPath = currentPath.Trim('/').ToLowerInvariant();
+    }
+
+    private CenterAction ResolveContextualAction()
+    {
+        if (currentPath.StartsWith("patients"))
+            return new("+ Paciente", "Cadastrar novo paciente", "patients?action=new");
+
+        if (currentPath.StartsWith("contracts"))
+            return new("+ Contrato", "Criar novo contrato", "contracts?action=new");
+
+        if (currentPath.StartsWith("finance"))
+            return new("+ Venda", "Lançar nova venda rápida", "finance?tab=pdv");
+
+        if (currentPath.StartsWith("events"))
+            return new("+ Evento", "Criar novo evento", "events?action=new");
+
+        if (currentPath.StartsWith("messages") || currentPath.StartsWith("secretaria"))
+            return new("", "", "", IsHidden: true);
+
+        if (currentPath.StartsWith("settings") || currentPath.StartsWith("help") ||
+            currentPath.StartsWith("notifications") || currentPath.StartsWith("lgpd") ||
+            currentPath.StartsWith("ai-governance") || currentPath.StartsWith("super-admin"))
+            return new("SecretarIA", "Abrir assistente SecretarIA", "secretaria", IsAi: true);
+
+        // Padrão no Painel e Agenda
+        return new("+ Consulta", "Novo agendamento", "agenda?action=new");
+    }
+
+    private bool IsActive(string path)
+    {
+        var cleanPath = path.Trim('/');
+        if (cleanPath.Equals("dashboard", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.IsNullOrEmpty(currentPath) || currentPath.Equals("dashboard", StringComparison.OrdinalIgnoreCase);
+        }
+        return currentPath.StartsWith(cleanPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void NavigateTo(string path)
+    {
+        NavigationManager.NavigateTo(path);
+        NavService.NotifyNavigation();
+    }
+
+    private async Task HandleOpenDrawer()
+    {
+        if (OnOpenDrawer.HasDelegate)
+        {
+            await OnOpenDrawer.InvokeAsync();
+        }
+    }
+
+    private async Task ExecuteContextualAction(CenterAction action)
+    {
+        if (OnQuickNew.HasDelegate && action.TargetRoute == "agenda?action=new")
+        {
+            await OnQuickNew.InvokeAsync();
+            return;
+        }
+        NavigationManager.NavigateTo(action.TargetRoute, forceLoad: false);
+    }
+
+    public void Dispose()
+    {
+        NavigationManager.LocationChanged -= HandleLocationChanged;
+        SettingsService.OnChange -= StateHasChanged;
+    }
+}

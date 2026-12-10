@@ -1,0 +1,333 @@
+@using PetFlow.Shared.DTOs.Appointments
+@using PetFlow.Shared.DTOs.Schedule
+@using PetFlow.Shared.DTOs.External
+@using PetFlow.Domain.Entities
+@using PetFlow.Blazor.Models
+
+<div class="bg-white rounded-lg shadow-md p-4 day-view-container">
+
+    @if (GetTodayHoliday() is HolidayDto holiday)
+    {
+        <div class="mb-4 bg-orange-100 border-l-4 border-orange-500 text-orange-700 p-4 rounded shadow-sm" role="alert">
+            <p class="font-bold flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd" />
+                </svg>
+                Feriado: @holiday.Name
+            </p>
+        </div>
+    }
+
+    <div class="space-y-2">
+        @for (int hour = StartHour; hour < EndHour; hour++)
+        {
+            var h = hour;
+            var currentSlotStart = DateTime.SpecifyKind(CurrentDate.Date.AddHours(h), DateTimeKind.Unspecified);
+            var currentSlotEnd = currentSlotStart.AddHours(1);
+            var blockedDate = GetBlockedDate(currentSlotStart, currentSlotEnd);
+            var isBlocked = blockedDate != null;
+            var dayAppointments = GetDayAppointments();
+            var hourAppointments = dayAppointments.Where(a => a.Start.Hour == h).ToList();
+            
+            <div class="@(isBlocked ? "bg-red-50 cursor-pointer border-red-200" : (dragOverSlot == currentSlotStart ? "drag-over" : (ClipboardAppointment != null ? "bg-blue-50/60 border-dashed border-blue-400 hover:bg-blue-100/80 cursor-pointer" : "hover:bg-gray-50 cursor-pointer border-gray-200"))) border rounded-lg p-3 min-h-[60px] transition-all hour-slot"
+                 data-slot-time="@currentSlotStart.ToString("yyyy-MM-ddTHH:mm:ss")"
+                 data-is-blocked="@(isBlocked ? "true" : "false")"
+                 @onclick="@(isBlocked ? () => OnBlockClick.InvokeAsync(blockedDate) : () => OnSlotClick.InvokeAsync(currentSlotStart))"
+                 @ondragover:preventDefault
+                 @ondragover="(() => {})"
+                 @ondragenter="@(isBlocked ? () => {} : () => HandleDragEnter(currentSlotStart))"
+                 @ondragleave="@(isBlocked ? () => {} : HandleDragLeave)"
+                 @ondrop="@(isBlocked ? () => {} : async () => await HandleDrop(currentSlotStart))">
+                <div class="text-sm font-medium text-gray-600 mb-2 hour-label flex justify-between">
+                    <span>@($"{h:00}:00")</span>
+                    @if (isBlocked) 
+                    {
+                        <span class="text-xs text-red-500 font-semibold bg-red-50 px-2 py-0.5 rounded">BLOQUEADO</span>
+                    }
+                    else if (ClipboardAppointment != null && !hourAppointments.Any())
+                    {
+                        <span class="text-xs text-blue-600 font-semibold bg-blue-100/80 px-2 py-0.5 rounded animate-pulse">+ Colar aqui</span>
+                    }
+                </div>
+                
+                @if (isBlocked)
+                {
+                    <div class="text-xs text-red-500 italic">Clique para desbloquear</div>
+                }
+
+                <div class="space-y-2">
+                    @foreach (var appointment in hourAppointments)
+                    {
+                        var appt = appointment;
+                        <div class="@GetAppointmentClasses(appt.Status) text-white px-3 py-2 rounded-lg cursor-pointer hover:opacity-90 transition-all appointment-card shadow-sm relative group/card @(draggedAppointment == appt ? "opacity-40" : "") @(ClipboardAppointment?.Id == appt.Id ? "ring-2 ring-blue-400" : "")"
+                             data-appointment-id="@appt.Id"
+                             style="border-left: 6px solid @GetProfessionalColor(appt.ProfessionalId);"
+                             @ondragstart="@(() => HandleDragStart(appt))"
+                             @ondragend="@HandleDragEnd"
+                             @onclick="@(() => OnAppointmentClick.InvokeAsync(appt))"
+                             @oncontextmenu="@(() => OnCopyAppointment.InvokeAsync(appt))"
+                             @oncontextmenu:preventDefault="true"
+                             @onclick:stopPropagation="true">
+                             
+                             <!-- Hidden Trigger for JS / Touch Long-Press (Never display:none) -->
+                             <button type="button"
+                                     class="appointment-copy-trigger sr-only pointer-events-auto"
+                                     tabindex="-1"
+                                     aria-hidden="true"
+                                     @onclick="@(() => OnCopyAppointment.InvokeAsync(appt))"
+                                     @onclick:stopPropagation="true">
+                             </button>
+
+                             <!-- Copy Quick Trigger (Desktop Hover) -->
+                             <button type="button"
+                                     class="absolute top-2 right-2 opacity-0 group-hover/card:opacity-100 p-1 hover:bg-black/30 rounded text-white/90 hover:text-white transition-all pointer-events-auto hidden md:block"
+                                     title="Copiar consulta"
+                                     @onclick="@(() => OnCopyAppointment.InvokeAsync(appt))"
+                                     @onclick:stopPropagation="true">
+                                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                                 </svg>
+                             </button>
+
+                             <div class="font-medium appointment-time flex items-center gap-2">
+                                 @if (appointment.IsGoogleEvent)
+                                 {
+                                     <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                                         <path d="M12.48 10.92v3.28h4.74c-.18 1.1-1.22 3.17-4.74 3.17-3.07 0-5.57-2.54-5.57-5.67S9.41 6.03 12.48 6.03c1.75 0 2.92.74 3.59 1.39l2.59-2.5c-1.66-1.55-3.82-2.49-6.18-2.49-5.18 0-9.42 4.24-9.42 9.42s4.24 9.42 9.42 9.42c5.41 0 9.01-3.81 9.01-9.17 0-.61-.07-1.09-.14-1.56h-8.87z"/>
+                                     </svg>
+                                 }
+                                 @appointment.Start.ToString("HH:mm") - @appointment.PatientName
+                                 @if (appointment.TotalSessions.HasValue)
+                                 {
+                                     <span class="ml-2 text-[10px] font-bold text-white/90">(@appointment.UsedSessions/@appointment.TotalSessions)</span>
+                                 }
+                                 @if (appointment.IsRescheduled)
+                                 {
+                                     <span class="ml-1 text-[10px] bg-white/20 px-1.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-0.5" title="Reagendado @(appointment.RescheduledCount)x (Original: @(appointment.OriginalStart?.ToString("dd/MM HH:mm")))">
+                                         🔄 @(appointment.RescheduledCount > 1 ? $"{appointment.RescheduledCount}x" : "")
+                                     </span>
+                                 }
+                             </div>
+                             @if (!string.IsNullOrEmpty(appointment.Notes))
+                             {
+                                 <div class="text-xs opacity-90 mt-1 truncate appointment-notes">
+                                     @appointment.Notes
+                                 </div>
+                             }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+<style>
+    .drag-over {
+        background-color: rgba(26, 122, 142, 0.08) !important;
+        border: 2px dashed #1A7A8E !important;
+    }
+
+    .appointment-card {
+        touch-action: manipulation;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+
+    .appointment-card.is-holding-ready {
+        transform: scale(1.02);
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 8px 10px -6px rgba(0, 0, 0, 0.2) !important;
+        z-index: 40 !important;
+        cursor: grab !important;
+        outline: 2px solid #3b82f6 !important;
+        outline-offset: 1px;
+    }
+
+    .appointment-card.copy-success-pulse {
+        animation: copyCardPulse 0.6s ease-out;
+        outline: 3px solid #22c55e !important;
+        outline-offset: 2px;
+    }
+
+    @@keyframes copyCardPulse {
+        0% { transform: scale(1); }
+        50% { transform: scale(1.06); box-shadow: 0 0 20px rgba(34, 197, 94, 0.7); }
+        100% { transform: scale(1); }
+    }
+
+    .appointment-card.is-dragging {
+        cursor: grabbing !important;
+        opacity: 0.4 !important;
+    }
+
+    .appointment-card * {
+        pointer-events: none;
+    }
+
+    /* Responsividade Mobile - DayView */
+    @@media (max-width: 768px) {
+        .day-view-container {
+            padding: 0.5rem !important;
+            width: 100% !important;
+        }
+
+        .hour-slot {
+            padding: 0.5rem !important;
+            min-height: auto !important;
+        }
+
+        .hour-label {
+            font-size: 0.75rem !important;
+            margin-bottom: 0.25rem !important;
+            text-align: center;
+            width: 100%;
+            border-bottom: 1px dashed #eee;
+            padding-bottom: 2px;
+        }
+
+        .appointment-card {
+            padding: 0.5rem !important;
+            margin-bottom: 4px;
+            touch-action: manipulation;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        .appointment-card * {
+            pointer-events: none;
+        }
+
+        .appointment-time {
+            font-size: 0.8rem !important;
+        }
+
+        .appointment-notes {
+            font-size: 0.7rem !important;
+        }
+    }
+
+    @@media (max-width: 480px) {
+        .hour-slot {
+            padding: 0.25rem !important;
+        }
+    }
+</style>
+
+@code {
+    [Parameter] public List<AppointmentDto> Appointments { get; set; } = new();
+    [Parameter] public List<BlockedDateDto> BlockedDates { get; set; } = new();
+    [Parameter] public List<HolidayDto> Holidays { get; set; } = new();
+    [Parameter] public DateTime CurrentDate { get; set; }
+    [Parameter] public AppointmentDto? ClipboardAppointment { get; set; }
+    [Parameter] public EventCallback<AppointmentDto> OnAppointmentClick { get; set; }
+    [Parameter] public EventCallback<AppointmentDto> OnCopyAppointment { get; set; }
+    [Parameter] public EventCallback<DateTime> OnSlotClick { get; set; }
+    [Parameter] public EventCallback<BlockedDateDto> OnBlockClick { get; set; }
+    [Parameter] public EventCallback<AppointmentMovedArgs> OnAppointmentMoved { get; set; }
+
+    [Parameter] public int StartHour { get; set; } = 6;
+    [Parameter] public int EndHour { get; set; } = 22;
+
+    private AppointmentDto? draggedAppointment;
+    private DateTime? dragOverSlot;
+
+    private void HandleDragStart(AppointmentDto appointment)
+    {
+        draggedAppointment = appointment;
+    }
+
+    private void HandleDragEnd()
+    {
+        draggedAppointment = null;
+        dragOverSlot = null;
+    }
+
+    private void HandleDragEnter(DateTime slotTime)
+    {
+        if (draggedAppointment != null)
+        {
+            dragOverSlot = slotTime;
+        }
+    }
+
+    private void HandleDragLeave()
+    {
+        dragOverSlot = null;
+    }
+
+    private async Task HandleDrop(DateTime slotTime)
+    {
+        if (draggedAppointment != null)
+        {
+            dragOverSlot = null;
+
+            if (draggedAppointment.Start != slotTime)
+            {
+                var duration = draggedAppointment.End - draggedAppointment.Start;
+                var newEnd = slotTime.Add(duration);
+
+                var args = new AppointmentMovedArgs
+                {
+                    Appointment = draggedAppointment,
+                    NewStart = slotTime,
+                    NewEnd = newEnd
+                };
+
+                await OnAppointmentMoved.InvokeAsync(args);
+            }
+            draggedAppointment = null;
+        }
+    }
+
+    private HolidayDto? GetTodayHoliday()
+    {
+        return Holidays.FirstOrDefault(h => h.ParsedDate.Date == CurrentDate.Date);
+    }
+
+    private BlockedDateDto? GetBlockedDate(DateTime start, DateTime end)
+    {
+        return BlockedDates.FirstOrDefault(b => 
+            (start >= b.Start && start < b.End) || // Starts inside block
+            (end > b.Start && end <= b.End) ||     // Ends inside block
+            (start <= b.Start && end >= b.End));   // Encompasses block
+    }
+
+    private List<AppointmentDto> GetDayAppointments()
+    {
+        return Appointments.Where(a => a.Start.Date == CurrentDate.Date).ToList();
+    }
+    
+
+    private string GetProfessionalColor(string? profId)
+    {
+        if (string.IsNullOrEmpty(profId)) return "transparent";
+        var colors = new[] { 
+            "#FF6B6B", "#4ECDC4", "#45B7D1", "#96CEB4", "#FFEEAD", 
+            "#D4A5A5", "#9B59B6", "#3498DB", "#E67E22", "#2ECC71" 
+        };
+        // Simple consistent hash
+        int hash = 0;
+        foreach (char c in profId) hash = (hash * 31) + c;
+        var index = Math.Abs(hash) % colors.Length;
+        return colors[index];
+    }
+
+    private string GetAppointmentClasses(AppointmentStatus status)
+    {
+        return status switch
+        {
+            AppointmentStatus.Scheduled => "status-scheduled",
+            AppointmentStatus.AwaitingConfirmation => "status-awaiting",
+            AppointmentStatus.Confirmed => "status-confirmed",
+            AppointmentStatus.Completed => "status-completed",
+            AppointmentStatus.Absent => "status-absent",
+            AppointmentStatus.Incomplete => "status-incomplete",
+            AppointmentStatus.Rescheduled => "status-rescheduled",
+            AppointmentStatus.Canceled => "status-canceled",
+            _ => ""
+        };
+    }
+}

@@ -1,0 +1,1411 @@
+@page "/patients"
+@page "/patients/{Id:guid}"
+@using PetFlow.Shared.DTOs.Patients
+@using PetFlow.Blazor.Services
+@using PetFlow.Blazor.Components.UI
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@attribute [Authorize]
+@inject IPatientService PatientService
+@inject IPatientImportService ImportService
+@inject IEvolutionService EvolutionService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject ClientSettingsService SettingsService
+@inject NavigationManager NavManager
+
+<PageTitle>@SettingsService.GetPatientLabel(true)</PageTitle>
+
+<div class="min-h-screen bg-gray-50 p-2.5 sm:p-6 pb-24 md:pb-8 max-w-7xl 2xl:max-w-[1600px] mx-auto">
+    <!-- Header Minificado no Mobile/PWA (TH2-10) -->
+    <div class="flex flex-row justify-between items-center mb-3 sm:mb-6 gap-2">
+        <div class="min-w-0">
+            <h1 class="text-lg sm:text-2xl font-bold text-gray-900 tracking-tight truncate">@SettingsService.GetPatientLabel(true)</h1>
+            <p class="hidden sm:block text-sm text-gray-500">Gerencie o cadastro de @SettingsService.GetPatientLabel(true).ToLower()</p>
+        </div>
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button @onclick="OpenReportModal" 
+                    title="Relatórios"
+                    class="bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 font-medium px-2.5 py-2 sm:px-4 sm:py-2.5 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs text-xs sm:text-sm cursor-pointer">
+                <svg class="w-4 h-4 text-gray-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                <span class="hidden sm:inline">Relatórios</span>
+            </button>
+            <button @onclick="OpenCreateDialog" 
+                    class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-2 sm:px-4 sm:py-2.5 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs text-xs sm:text-sm cursor-pointer">
+                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                </svg>
+                <span class="hidden sm:inline">Novo @SettingsService.GetPatientLabel().ToLower()</span>
+                <span class="sm:hidden">Novo</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Filtros e Busca (TH2-10: Visão Padrão + Novos Filtros + Filtro Avançado Combinável) -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4 mb-3 sm:mb-6 space-y-3">
+        <div class="flex flex-col lg:flex-row gap-2.5 sm:gap-3 items-stretch lg:items-center">
+            <div class="relative flex-1 w-full">
+                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <svg class="h-4 w-4 sm:h-5 sm:w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                </div>
+                <input type="text" 
+                       @bind="searchTerm" 
+                       @bind:event="oninput"
+                       placeholder="Buscar por nome, telefone ou e-mail..." 
+                       class="block w-full pl-9 sm:pl-10 pr-3 py-2 sm:py-2.5 border border-gray-200 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 placeholder-gray-400 transition-colors shadow-xs" />
+            </div>
+
+            <!-- Filtro Rápido -->
+            <div class="flex items-center gap-2 w-full lg:w-auto">
+                <select value="@activeFilter" @onchange="OnFilterSelectChanged" 
+                        class="flex-1 sm:w-60 py-2 sm:py-2.5 px-3 border border-gray-200 bg-white rounded-lg focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm font-medium text-gray-700 shadow-xs">
+                    <option value="active_scheduled">✅ Ativos c/ Agendamento (Padrão)</option>
+                    <option value="all">👥 Todos os Pacientes</option>
+                    <option value="active">🟢 Apenas Ativos</option>
+                    <option value="has_appointment">📅 Com Agendamento</option>
+                    <option value="no_appointment">⚠️ Sem Agendamento</option>
+                    <option value="has_plan">💳 Com Planos Ativos</option>
+                    <option value="has_contract">📄 Com Contrato Assinado</option>
+                    <option value="no_contract">📝 Sem Contrato Assinado</option>
+                    <option value="inactive">⏸️ Inativos</option>
+                    <option value="new">✨ Novos (30 dias)</option>
+                    <option value="birthday">🎂 Aniversariantes do Mês</option>
+                </select>
+
+                <button type="button" @onclick="() => showAdvancedFilters = !showAdvancedFilters"
+                        class="px-3 py-2 sm:py-2.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer @(showAdvancedFilters || HasAdvancedFiltersActive ? "bg-blue-50 border-blue-300 text-blue-700" : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50")"
+                        title="Combinar múltiplos filtros">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                    </svg>
+                    <span class="hidden sm:inline">Filtro Avançado</span>
+                    @if (ActiveAdvancedFilterCount > 0)
+                    {
+                        <span class="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px]">@ActiveAdvancedFilterCount</span>
+                    }
+                </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-between sm:justify-end">
+                <!-- Seleção em Massa -->
+                @if (selectedPatientIds.Any())
+                {
+                    <div class="flex items-center gap-2 pr-2 border-r border-gray-200">
+                        <span class="text-xs font-medium text-blue-600">@selectedPatientIds.Count sel.</span>
+                        <button @onclick="OpenBulkDeleteConfirmation" 
+                                disabled="@isDeleting"
+                                class="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors flex items-center gap-1 text-xs font-bold disabled:opacity-50">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                            Excluir
+                        </button>
+                    </div>
+                }
+
+                <!-- Toggle de Visualização -->
+                <div class="flex bg-gray-100 p-1 rounded-lg">
+                    <button @onclick='() => viewMode = "grid"' 
+                            class='p-1.5 rounded-md transition-all @(viewMode == "grid" ? "bg-white shadow-sm text-blue-600" : "text-gray-500 hover:text-gray-700")'
+                            title="Grade">
+                        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                        </svg>
+                    </button>
+                    <button @onclick='() => viewMode = "list"' 
+                            class='p-1.5 rounded-md transition-all @(viewMode == "list" ? "bg-white shadow-sm text-blue-600" : "text-gray-500 hover:text-gray-700")'
+                            title="Lista">
+                        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="@(isImporting ? "flex" : "hidden") items-center gap-2 px-3 py-1.5 bg-gray-100 rounded-lg text-gray-500 text-xs h-[36px]">
+                    <svg class="animate-spin h-4 w-4 text-blue-600" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Importando...
+                </div>
+
+                <div class="@(isImporting ? "hidden" : "flex") gap-1.5">
+                    <button @onclick="ExportTemplate" 
+                            title="Baixar modelo CSV"
+                            class="px-2.5 sm:px-3 py-1.5 sm:py-2 bg-white border border-gray-200 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors flex items-center gap-1.5 text-xs shadow-sm h-[36px] sm:h-[40px] cursor-pointer">
+                        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        <span class="hidden sm:inline">Modelo</span>
+                    </button>
+                    <label title="Importar CSV" class="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-blue-600 hover:bg-blue-700 border border-blue-600 rounded-lg text-white font-medium transition-colors flex items-center gap-1.5 text-xs shadow-sm cursor-pointer h-[36px] sm:h-[40px]">
+                        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                        </svg>
+                        <span class="hidden sm:inline">Importar</span>
+                        <InputFile OnChange="HandleFileSelected" accept=".csv" class="hidden" />
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Painel de Filtro Avançado Combinável (TH2-10) -->
+        @if (showAdvancedFilters)
+        {
+            <div class="pt-3 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div>
+                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Status</label>
+                    <select @bind="advStatus" class="w-full py-1.5 px-2.5 border border-gray-200 rounded-lg bg-white text-gray-700 font-medium">
+                        <option value="all">Todos</option>
+                        <option value="active">Somente Ativos</option>
+                        <option value="inactive">Somente Inativos</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Agendamentos</label>
+                    <select @bind="advSchedule" class="w-full py-1.5 px-2.5 border border-gray-200 rounded-lg bg-white text-gray-700 font-medium">
+                        <option value="all">Todos</option>
+                        <option value="with">Com Agendamento</option>
+                        <option value="without">Sem Agendamento</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Planos</label>
+                    <select @bind="advPlan" class="w-full py-1.5 px-2.5 border border-gray-200 rounded-lg bg-white text-gray-700 font-medium">
+                        <option value="all">Todos</option>
+                        <option value="with">Com Plano Ativo</option>
+                        <option value="without">Sem Plano Ativo</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Contrato</label>
+                    <select @bind="advContract" class="w-full py-1.5 px-2.5 border border-gray-200 rounded-lg bg-white text-gray-700 font-medium">
+                        <option value="all">Todos</option>
+                        <option value="signed">Contrato Assinado</option>
+                        <option value="unsigned">Sem Contrato Assinado</option>
+                    </select>
+                </div>
+                <div class="col-span-2 sm:col-span-4 flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium text-gray-700">
+                            <input type="checkbox" @bind="advBirthdayOnly" class="rounded border-gray-300 text-blue-600" />
+                            🎂 Aniversariantes do mês
+                        </label>
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium text-gray-700">
+                            <input type="checkbox" @bind="advNewOnly" class="rounded border-gray-300 text-blue-600" />
+                            ✨ Cadastrados nos últimos 30 dias
+                        </label>
+                    </div>
+                    <button type="button" @onclick="ClearAdvancedFilters"
+                            class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer">
+                        Limpar Combinação
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- KPIs Cards Compactos (6 Micro-Tiles) -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3 mb-4 sm:mb-6">
+        <!-- Card 1: Total -->
+        <button @onclick="@(() => ApplyFilter("all"))" 
+                class="bg-white rounded-xl p-2.5 sm:p-3 border @(activeFilter == "all" ? "border-blue-500 ring-2 ring-blue-100 shadow-xs" : "border-slate-200/90 hover:border-blue-300 shadow-xs") flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer text-left group">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-slate-600 truncate">Total @SettingsService.GetPatientLabel(true)</span>
+                <span class="w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-1.5">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@Patients.Count</span>
+                <span class="text-[10px] text-blue-600 font-bold whitespace-nowrap">Ver todos</span>
+            </div>
+        </button>
+
+        <!-- Card 2: Ativos -->
+        <button @onclick="@(() => ApplyFilter("active"))" 
+                class="bg-white rounded-xl p-2.5 sm:p-3 border @(activeFilter == "active" ? "border-emerald-500 ring-2 ring-emerald-100 shadow-xs" : "border-slate-200/90 hover:border-emerald-300 shadow-xs") flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer text-left group">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-emerald-700 truncate">Ativos</span>
+                <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-1.5">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@Patients.Count(p => p.Active)</span>
+                <span class="text-[10px] text-emerald-600 font-bold whitespace-nowrap">@GetPercentageText(Patients.Count(p => p.Active))</span>
+            </div>
+        </button>
+
+        <!-- Card 3: Com Agendamento -->
+        <button @onclick="@(() => ApplyFilter("has_appointment"))" 
+                class="bg-white rounded-xl p-2.5 sm:p-3 border @(activeFilter == "has_appointment" ? "border-blue-600 ring-2 ring-blue-100 shadow-xs" : "border-slate-200/90 hover:border-blue-400 shadow-xs") flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer text-left group">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-blue-700 truncate">📅 Com Agendamento</span>
+                <span class="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-1.5">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@Patients.Count(p => p.NextAppointment.HasValue)</span>
+                <span class="text-[10px] text-blue-600 font-bold whitespace-nowrap">@GetPercentageText(Patients.Count(p => p.NextAppointment.HasValue))</span>
+            </div>
+        </button>
+
+        <!-- Card 4: Novos -->
+        <button @onclick="@(() => ApplyFilter("new"))" 
+                class="bg-white rounded-xl p-2.5 sm:p-3 border @(activeFilter == "new" ? "border-amber-500 ring-2 ring-amber-100 shadow-xs" : "border-slate-200/90 hover:border-amber-300 shadow-xs") flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer text-left group">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-amber-700 truncate">Novos (30d)</span>
+                <span class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-1.5">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@GetNewPatientsCount()</span>
+                <span class="text-[10px] text-amber-600 font-bold whitespace-nowrap">30 dias</span>
+            </div>
+        </button>
+
+        <!-- Card 5: Inativos -->
+        <button @onclick="@(() => ApplyFilter("inactive"))" 
+                class="bg-white rounded-xl p-2.5 sm:p-3 border @(activeFilter == "inactive" ? "border-slate-500 ring-2 ring-slate-100 shadow-xs" : "border-slate-200/90 hover:border-slate-400 shadow-xs") flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer text-left group">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-slate-500 truncate">Inativos</span>
+                <span class="w-2 h-2 rounded-full bg-slate-400 shrink-0"></span>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-1.5">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@Patients.Count(p => !p.Active)</span>
+                <span class="text-[10px] text-slate-500 font-bold whitespace-nowrap">@GetPercentageText(Patients.Count(p => !p.Active))</span>
+            </div>
+        </button>
+
+        <!-- Card 6: Aniversariantes -->
+        <button @onclick="@(() => ApplyFilter("birthday"))" 
+                class="bg-white rounded-xl p-2.5 sm:p-3 border @(activeFilter == "birthday" ? "border-purple-500 ring-2 ring-purple-100 shadow-xs" : "border-slate-200/90 hover:border-purple-300 shadow-xs") flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer text-left group">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-purple-700 truncate">🎂 Aniversariantes</span>
+                <span class="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-1.5">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@GetBirthdayPatientsCount()</span>
+                <span class="text-[10px] text-purple-600 font-bold whitespace-nowrap">Neste mês</span>
+            </div>
+        </button>
+    </div>
+
+    @if (!FilteredPatients.Any())
+    {
+        <div class="bg-white rounded-xl border border-gray-200 p-8 sm:p-12 text-center shadow-xs my-4">
+            <div class="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-blue-100 shadow-xs">
+                <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                </svg>
+            </div>
+            <h3 class="text-base font-bold text-gray-900 mb-1">Nenhum paciente encontrado</h3>
+            <p class="text-sm text-gray-500 max-w-sm mx-auto mb-4">
+                @(activeFilter != "all" ? "Nenhum paciente corresponde ao filtro selecionado." : "Nenhum paciente cadastrado ou correspondente aos termos de busca.")
+            </p>
+            @if (activeFilter != "all" || !string.IsNullOrWhiteSpace(searchTerm))
+            {
+                <button @onclick="@(() => { searchTerm = ""; ApplyFilter("all"); })" 
+                        class="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer">
+                    <svg class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    Limpar Filtros e Busca
+                </button>
+            }
+        </div>
+    }
+    else if (viewMode == "grid")
+    {
+        <!-- Grid de Pacientes -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            @foreach (var patient in FilteredPatients)
+            {
+                <div class="bg-white rounded-xl border @(selectedPatientIds.Contains(patient.Id) ? "border-blue-500 ring-1 ring-blue-500" : "border-gray-200") p-6 hover:shadow-lg transition-all duration-200 flex flex-col justify-between group cursor-pointer shadow-sm hover:border-blue-200 relative"
+                     @onclick="(() => OpenEditDialog(patient))">
+                    
+                    <!-- Checkbox de Seleção -->
+                    <div class="absolute top-4 right-4 z-10" @onclick:stopPropagation="true">
+                        <input type="checkbox" 
+                               checked="@selectedPatientIds.Contains(patient.Id)"
+                               @onchange="@(e => ToggleSelection(patient.Id))"
+                               class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500" />
+                    </div>
+
+                    <!-- Header Card -->
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="flex items-center gap-3">
+                            <div class="w-12 h-12 rounded-full @GetAvatarColor(patient.FullName) flex items-center justify-center text-white font-bold text-lg">
+                                @GetInitials(patient.FullName)
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-gray-900 text-lg leading-tight">@GetFirstName(patient.FullName) <span class="hidden md:inline">@GetLastName(patient.FullName)</span></h3>
+                                @if (!string.IsNullOrEmpty(patient.Nickname))
+                                {
+                                    <p class="text-xs text-gray-500 italic mt-0.5">Apelido: @patient.Nickname</p>
+                                }
+                                <div class="mt-1 flex items-center gap-1.5 flex-wrap">
+                                    <span class="@(patient.Active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600") text-xs px-2.5 py-0.5 rounded-full font-medium">
+                                        @(patient.Active ? "Ativo" : "Inativo")
+                                    </span>
+                                    @if (patient.AttendanceSummary != null && (patient.AttendanceSummary.TotalCompleted > 0 || patient.AttendanceSummary.TotalAbsent > 0))
+                                    {
+                                        var rate = patient.AttendanceSummary.AttendanceRate;
+                                        var badgeColor = rate >= 80 ? "bg-emerald-50 text-emerald-700 border-emerald-200" : rate >= 60 ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-rose-50 text-rose-700 border-rose-200";
+                                        <span class="@badgeColor border text-xs px-2 py-0.5 rounded-full font-semibold flex items-center gap-1" title="@patient.AttendanceSummary.TotalCompleted presenças, @patient.AttendanceSummary.TotalAbsent faltas, @patient.AttendanceSummary.TotalRescheduled remarcações">
+                                            <span>🎯 @rate%</span>
+                                            <span class="text-[10px] opacity-75 font-normal">(@patient.AttendanceSummary.TotalCompleted P · @patient.AttendanceSummary.TotalAbsent F)</span>
+                                        </span>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Info Body (TH2-11: Copiar Telefone/E-mail + Ligar/Enviar E-mail no Mobile/PWA) -->
+                    <div class="space-y-2.5 mb-5 flex-1">
+                        @if (!string.IsNullOrWhiteSpace(patient.Phone))
+                        {
+                            var phoneDigits = new string(patient.Phone.Where(char.IsDigit).ToArray());
+                            <div class="flex items-center justify-between gap-2 text-xs sm:text-sm text-gray-600" @onclick:stopPropagation="true">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                                    </svg>
+                                    <span class="truncate font-medium">@patient.Phone</span>
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <button type="button"
+                                            @onclick="@(() => CopyToClipboard(patient.Phone, "Telefone"))"
+                                            class="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-600 text-[11px] font-semibold transition-colors cursor-pointer"
+                                            title="Copiar telefone">
+                                        📋
+                                    </button>
+                                    @if (!string.IsNullOrWhiteSpace(phoneDigits))
+                                    {
+                                        <a href="tel:@phoneDigits"
+                                           class="md:hidden px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold transition-colors"
+                                           title="Ligar para o paciente">
+                                            📞
+                                        </a>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(patient.Email))
+                        {
+                            <div class="flex items-center justify-between gap-2 text-xs sm:text-sm text-gray-600" @onclick:stopPropagation="true">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                                    </svg>
+                                    <span class="truncate font-medium">@patient.Email</span>
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <button type="button"
+                                            @onclick="@(() => CopyToClipboard(patient.Email, "E-mail"))"
+                                            class="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-600 text-[11px] font-semibold transition-colors cursor-pointer"
+                                            title="Copiar e-mail">
+                                        📋
+                                    </button>
+                                    <a href="mailto:@patient.Email"
+                                       class="md:hidden px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold transition-colors"
+                                       title="Enviar e-mail pelo app nativo">
+                                        ✉️
+                                    </a>
+                                </div>
+                            </div>
+                        }
+                        <div class="flex items-center flex-wrap gap-1.5 pt-0.5">
+                            @if (patient.HasSignedContract)
+                            {
+                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">📄 Contrato assinado</span>
+                            }
+                            else
+                            {
+                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold">📝 Sem contrato</span>
+                            }
+                        </div>
+                        @if (patient.NextAppointment.HasValue)
+                        {
+                            <div class="flex items-center gap-2 text-xs sm:text-sm text-gray-600">
+                                 <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                                </svg>
+                                <span>Próxima: @patient.NextAppointment.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Footer Card -->
+                    <div class="pt-4 border-t border-gray-100 flex items-center justify-between">
+                        <div class="flex items-center gap-2 text-gray-700 font-medium text-sm">
+                            @if (patient.ActivePlanNames.Any())
+                            {
+                                <svg class="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                <span>@string.Join(", ", patient.ActivePlanNames)</span>
+                            }
+                            else
+                            {
+                                <svg class="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                <span class="text-gray-400">Sem plano ativo</span>
+                            }
+                        </div>
+                        <!-- Desktop Action Buttons (Visible on Hover) -->
+                        <div class="hidden md:flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity" @onclick:stopPropagation="true">
+                             <button @onclick="(() => OpenEditDialog(patient))" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Editar">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                </svg>
+                            </button>
+                            <button @onclick="(() => OpenDeleteConfirmation(patient))" class="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Excluir">
+                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                            </button>
+                        </div>
+                         <!-- Mobile Action Button (Always Visible) -->
+                        <div class="flex md:hidden gap-2" @onclick:stopPropagation="true">
+                             <button @onclick="(() => OpenEditDialog(patient))" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                </svg>
+                            </button>
+                            <button @onclick="(() => OpenDeleteConfirmation(patient))" class="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <!-- List View de Pacientes -->
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-4 py-3 text-left w-10">
+                                <input type="checkbox" 
+                                       checked="@(FilteredPatients.Any() && selectedPatientIds.Count == FilteredPatients.Count())"
+                                       @onchange="ToggleSelectAll"
+                                       class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500" />
+                            </th>
+                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">@SettingsService.GetPatientLabel()</th>
+                            <th class="hidden sm:table-cell px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
+                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Contato</th>
+                            <th class="hidden lg:table-cell px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Plano</th>
+                            <th class="px-4 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @foreach (var patient in FilteredPatients)
+                        {
+                            <tr class="hover:bg-gray-50 transition-colors cursor-pointer group @(selectedPatientIds.Contains(patient.Id) ? "bg-blue-50/30" : "")"
+                                @onclick="(() => OpenEditDialog(patient))">
+                                <td class="px-4 py-4 whitespace-nowrap" @onclick:stopPropagation="true">
+                                    <input type="checkbox" 
+                                           checked="@selectedPatientIds.Contains(patient.Id)"
+                                           @onchange="@(e => ToggleSelection(patient.Id))"
+                                           class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500" />
+                                </td>
+                                <td class="px-4 py-4 whitespace-nowrap">
+                                    <div class="flex items-center gap-3">
+                                        <div class="w-8 h-8 rounded-full @GetAvatarColor(patient.FullName) flex items-center justify-center text-white font-bold text-[10px]">
+                                            @GetInitials(patient.FullName)
+                                        </div>
+                                        <div class="flex flex-col">
+                                            <div class="text-sm font-bold text-gray-900 truncate max-w-[120px] sm:max-w-none">@patient.FullName</div>
+                                            @if (!string.IsNullOrEmpty(patient.Nickname))
+                                            {
+                                                <span class="text-xs text-gray-400 italic">(@patient.Nickname)</span>
+                                            }
+                                            @if (patient.NextAppointment.HasValue)
+                                            {
+                                                <span class="text-[11px] text-blue-600 font-medium flex items-center gap-1 mt-0.5" title="Próximo Agendamento">
+                                                    <span>📅</span> @patient.NextAppointment.Value.ToString("dd/MM HH:mm")
+                                                </span>
+                                            }
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="hidden sm:table-cell px-4 py-4 whitespace-nowrap">
+                                    <div class="flex flex-col gap-1 items-start">
+                                        <span class="@(patient.Active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600") text-[10px] px-2 py-0.5 rounded-full font-bold uppercase">
+                                            @(patient.Active ? "Ativo" : "Inativo")
+                                        </span>
+                                        @if (patient.AttendanceSummary != null && (patient.AttendanceSummary.TotalCompleted > 0 || patient.AttendanceSummary.TotalAbsent > 0))
+                                        {
+                                            var rate = patient.AttendanceSummary.AttendanceRate;
+                                            var badgeColor = rate >= 80 ? "bg-emerald-50 text-emerald-700 border-emerald-200" : rate >= 60 ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-rose-50 text-rose-700 border-rose-200";
+                                            <span class="@badgeColor border text-[10px] px-1.5 py-0.5 rounded-md font-semibold inline-flex items-center gap-1" title="@patient.AttendanceSummary.TotalCompleted presenças, @patient.AttendanceSummary.TotalAbsent faltas, @patient.AttendanceSummary.TotalRescheduled remarcações">
+                                                <span>🎯 @rate%</span>
+                                                <span class="text-[9px] opacity-75 font-normal">(@patient.AttendanceSummary.TotalCompleted P / @patient.AttendanceSummary.TotalAbsent F)</span>
+                                            </span>
+                                        }
+                                    </div>
+                                </td>
+                                <td class="px-4 py-4 whitespace-nowrap">
+                                    <div class="text-[11px] text-gray-900 font-bold hover:text-blue-600 cursor-pointer transition-colors" 
+                                         @onclick:stopPropagation="true"
+                                         @onclick="@(() => CopyToClipboard(patient.Phone, "Telefone"))"
+                                         title="Clique para copiar">@patient.Phone</div>
+                                    <div class="text-[10px] text-gray-500 hidden sm:block hover:text-blue-600 cursor-pointer transition-colors" 
+                                         @onclick:stopPropagation="true"
+                                         @onclick="@(() => CopyToClipboard(patient.Email, "E-mail"))"
+                                         title="Clique para copiar">@patient.Email</div>
+                                </td>
+                                <td class="hidden lg:table-cell px-4 py-4 whitespace-nowrap text-xs text-gray-600 font-medium">
+                                    @if (patient.ActivePlanNames.Any())
+                                    {
+                                        <span class="truncate block max-w-[150px]">@string.Join(", ", patient.ActivePlanNames)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-gray-400">Nenhum</span>
+                                    }
+                                </td>
+                                <td class="px-4 py-4 whitespace-nowrap text-right text-sm font-medium" @onclick:stopPropagation="true">
+                                    <div class="flex justify-end gap-1 sm:gap-2">
+                                        <button @onclick="(() => OpenEditDialog(patient))" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded transition-colors">
+                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                            </svg>
+                                        </button>
+                                        <button @onclick="(() => OpenDeleteConfirmation(patient))" class="p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors">
+                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                            </svg>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    <PatientDialog IsOpen="isDialogOpen"
+                   IsOpenChanged="@((val) => isDialogOpen = val)"
+                   Model="patientModel"
+                   IsEdit="isEditMode"
+                   PatientId="@(editingPatientId ?? Guid.Empty)"
+                   CreatedAt="@(Patients.FirstOrDefault(p => p.Id == editingPatientId)?.CreatedAt ?? DateTime.MinValue)"
+                   OnSave="HandleSave" />
+    
+    <ConfirmDialog IsOpen="isConfirmDeleteOpen"
+                   IsOpenChanged="@((val) => isConfirmDeleteOpen = val)"
+                   Title="@($"Excluir {SettingsService.GetPatientLabel()}")"
+                   Message="@confirmDeleteMessage"
+                   ConfirmText="@(isDeleting ? "Excluindo..." : "Excluir")"
+                   CancelText="Cancelar"
+                   Type="danger"
+                   OnConfirm="ConfirmDelete"
+                   OnCancel="CancelDelete" />
+
+    <!-- Modal de Erros de Importação -->
+    <Modal IsOpen="showImportErrorsModal" OnClose="() => showImportErrorsModal = false" Title="Erros na Importação">
+        <ChildContent>
+            <div class="space-y-4">
+                <div class="p-4 bg-orange-50 border border-orange-100 rounded-lg flex items-start gap-3">
+                    <svg class="w-5 h-5 text-orange-600 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                    <div>
+                        <p class="text-sm font-bold text-orange-800">Atenção!</p>
+                        <p class="text-xs text-orange-700">Alguns registros não puderam ser importados devido a problemas nos dados. Verifique a tabela abaixo e corrija o arquivo CSV.</p>
+                    </div>
+                </div>
+
+                <div class="overflow-hidden border border-gray-200 rounded-lg">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-4 py-3 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Linha</th>
+                                <th class="px-4 py-3 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Paciente</th>
+                                <th class="px-4 py-3 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Campo/Coluna</th>
+                                <th class="px-4 py-3 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Erro</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            @foreach (var error in importResult?.Errors ?? new())
+                            {
+                                <tr class="hover:bg-gray-50 transition-colors">
+                                    <td class="px-4 py-3 text-xs font-mono text-gray-500">@error.LineNumber</td>
+                                    <td class="px-4 py-3 text-xs font-medium text-gray-900">@error.PatientName</td>
+                                    <td class="px-4 py-3 text-xs text-gray-600">
+                                        <span class="px-2 py-0.5 bg-gray-100 rounded text-[10px] font-bold uppercase">@GetFriendlyPropertyName(error.PropertyName)</span>
+                                    </td>
+                                    <td class="px-4 py-3 text-xs text-red-600 font-medium">@error.ErrorMessage</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </ChildContent>
+        <Footer>
+            <div class="flex justify-end gap-3 w-full">
+                <Button Variant="ghost" OnClick="() => showImportErrorsModal = false">Fechar</Button>
+            </div>
+        </Footer>
+    </Modal>
+</div>
+
+    <!-- Report Generation Modal -->
+    <Modal IsOpen="showReportModal" OnClose="CloseReportModal" Title="Relatório de Evoluções">
+        <ChildContent>
+            <div class="space-y-6">
+                @if (lastExports.Any())
+                {
+                    <div class="p-3 bg-blue-50 border border-blue-100 rounded-lg">
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="relative flex h-2 w-2">
+                                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                                <span class="relative inline-flex rounded-full h-2 w-2 bg-blue-500"></span>
+                            </span>
+                            <p class="text-[10px] font-bold text-blue-800 uppercase tracking-wider">Últimas 3 Exportações</p>
+                        </div>
+                        <ul class="space-y-1">
+                            @foreach (var export in lastExports)
+                            {
+                                <li class="text-[11px] text-blue-600 flex justify-between items-center hover:bg-blue-100/50 p-1 rounded transition-colors">
+                                    <span class="truncate pr-2">📄 @export.Name</span>
+                                    <span class="flex-shrink-0 text-blue-400 font-mono">@export.Date.ToString("dd/MM HH:mm")</span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Data Início</label>
+                        <InputDate @bind-Value="reportStartDate" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm shadow-sm" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Data Fim</label>
+                        <InputDate @bind-Value="reportEndDate" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm shadow-sm" />
+                    </div>
+                </div>
+
+                <div class="p-4 bg-gray-50 rounded-xl border border-gray-200">
+                    <p class="text-xs font-semibold text-gray-600 mb-3">Escolha o formato:</p>
+                    <div class="flex gap-2">
+                        <button @onclick='() => GenerateReport("pdf")' 
+                                disabled="@isGeneratingReport"
+                                class="flex-1 py-4 bg-white border border-gray-200 rounded-xl hover:shadow-md hover:border-red-400 transition-all flex flex-col items-center gap-2 group disabled:opacity-50">
+                            <div class="p-2 bg-gray-50 group-hover:bg-red-50 rounded-lg transition-colors">
+                                <svg class="w-6 h-6 text-gray-400 group-hover:text-red-500" fill="currentColor" viewBox="0 0 20 20">
+                                    <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clip-rule="evenodd"></path>
+                                </svg>
+                            </div>
+                            <span class="text-xs font-bold text-gray-700">PDF (.pdf)</span>
+                        </button>
+                        <button @onclick='() => GenerateReport("doc")' 
+                                disabled="@isGeneratingReport"
+                                class="flex-1 py-4 bg-white border border-gray-200 rounded-xl hover:shadow-md hover:border-blue-400 transition-all flex flex-col items-center gap-2 group disabled:opacity-50">
+                            <div class="p-2 bg-gray-50 group-hover:bg-blue-50 rounded-lg transition-colors">
+                                <svg class="w-6 h-6 text-gray-400 group-hover:text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 9h1m4 0h1m-5 4h5m-5 4h5" />
+                                </svg>
+                            </div>
+                            <span class="text-xs font-bold text-gray-700">Word (.doc)</span>
+                        </button>
+                        <button @onclick='() => GenerateReport("txt")' 
+                                disabled="@isGeneratingReport"
+                                class="flex-1 py-4 bg-white border border-gray-200 rounded-xl hover:shadow-md hover:border-gray-400 transition-all flex flex-col items-center gap-2 group disabled:opacity-50">
+                            <div class="p-2 bg-gray-50 group-hover:bg-gray-100 rounded-lg transition-colors">
+                                <svg class="w-6 h-6 text-gray-400 group-hover:text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                </svg>
+                            </div>
+                            <span class="text-xs font-bold text-gray-700">Texto (.txt)</span>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="flex items-start gap-2 text-[10px] text-orange-600 bg-orange-50 p-2 rounded-lg border border-orange-100">
+                    <svg class="w-4 h-4 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"></path></svg>
+                    <span>Nota: O relatório incluirá todas as evoluções clínicas cadastradas para todos os pacientes no intervalo escolhido.</span>
+                </div>
+            </div>
+        </ChildContent>
+        <Footer>
+            <div class="flex justify-end gap-3 w-full">
+                <Button Variant="ghost" OnClick="CloseReportModal">Fechar</Button>
+            </div>
+        </Footer>
+    </Modal>
+
+@code {
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    [SupplyParameterFromQuery(Name = "id")]
+    public Guid? QueryPatientId { get; set; }
+
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "filter")]
+    public string? Filter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "action")]
+    public string? ActionQuery { get; set; }
+    private bool _handledNewActionQuery = false;
+
+    private List<PatientDto> Patients = new();
+    private string searchTerm = "";
+    private bool isDialogOpen = false;
+    private bool isEditMode = false;
+    private CreatePatientDto patientModel = new();
+    private Guid? editingPatientId;
+    
+    // Delete Confirmation State
+    private bool isConfirmDeleteOpen = false;
+    private Guid? deletingPatientId;
+    private string confirmDeleteMessage = "";
+    
+    // View and Selection State
+    private string viewMode = "grid"; // grid, list
+    private HashSet<Guid> selectedPatientIds = new();
+    
+    // Filter State (TH2-10: Visão padrão = Ativos com Agendamentos + Filtro Avançado Combinável)
+    private string activeFilter = "active_scheduled";
+    private bool showAdvancedFilters = false;
+    private string advStatus = "all";       // all, active, inactive
+    private string advSchedule = "all";     // all, with, without
+    private string advPlan = "all";         // all, with, without
+    private string advContract = "all";     // all, signed, unsigned
+    private bool advBirthdayOnly = false;
+    private bool advNewOnly = false;
+
+    private int ActiveAdvancedFilterCount =>
+        (advStatus != "all" ? 1 : 0) +
+        (advSchedule != "all" ? 1 : 0) +
+        (advPlan != "all" ? 1 : 0) +
+        (advContract != "all" ? 1 : 0) +
+        (advBirthdayOnly ? 1 : 0) +
+        (advNewOnly ? 1 : 0);
+
+    private bool HasAdvancedFiltersActive => ActiveAdvancedFilterCount > 0;
+
+    private void ClearAdvancedFilters()
+    {
+        advStatus = "all";
+        advSchedule = "all";
+        advPlan = "all";
+        advContract = "all";
+        advBirthdayOnly = false;
+        advNewOnly = false;
+    }
+
+    // Computed property for filtering
+    private IEnumerable<PatientDto> FilteredPatients
+    {
+        get
+        {
+            var filtered = Patients.AsEnumerable();
+
+            // Apply search term
+            if (!string.IsNullOrWhiteSpace(searchTerm))
+            {
+                filtered = filtered.Where(p =>
+                    p.FullName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                    (p.Nickname != null && p.Nickname.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) ||
+                    (p.Email != null && p.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) ||
+                    (p.Phone != null && p.Phone.Contains(searchTerm))
+                );
+            }
+
+            // Apply quick filter (quando não sobrescrito por Filtro Avançado)
+            filtered = activeFilter switch
+            {
+                "active_scheduled" => filtered.Where(p => p.Active && p.NextAppointment.HasValue),
+                "has_appointment" or "scheduled" => filtered.Where(p => p.NextAppointment.HasValue),
+                "no_appointment" or "unscheduled" => filtered.Where(p => !p.NextAppointment.HasValue),
+                "has_plan" => filtered.Where(p => p.ActivePlanNames.Any()),
+                "has_contract" => filtered.Where(p => p.HasSignedContract),
+                "no_contract" => filtered.Where(p => !p.HasSignedContract),
+                "active" => filtered.Where(p => p.Active),
+                "inactive" => filtered.Where(p => !p.Active),
+                "new" => filtered.Where(p => (DateTime.UtcNow - p.CreatedAt).TotalDays <= 30),
+                "birthday" => filtered.Where(p => p.BirthDate.HasValue &&
+                                                   p.BirthDate.Value.Month == DateTime.Now.Month),
+                _ => filtered
+            };
+
+            // Apply combinable advanced filters
+            if (advStatus == "active") filtered = filtered.Where(p => p.Active);
+            else if (advStatus == "inactive") filtered = filtered.Where(p => !p.Active);
+
+            if (advSchedule == "with") filtered = filtered.Where(p => p.NextAppointment.HasValue);
+            else if (advSchedule == "without") filtered = filtered.Where(p => !p.NextAppointment.HasValue);
+
+            if (advPlan == "with") filtered = filtered.Where(p => p.ActivePlanNames.Any());
+            else if (advPlan == "without") filtered = filtered.Where(p => !p.ActivePlanNames.Any());
+
+            if (advContract == "signed") filtered = filtered.Where(p => p.HasSignedContract);
+            else if (advContract == "unsigned") filtered = filtered.Where(p => !p.HasSignedContract);
+
+            if (advBirthdayOnly)
+                filtered = filtered.Where(p => p.BirthDate.HasValue && p.BirthDate.Value.Month == DateTime.Now.Month);
+
+            if (advNewOnly)
+                filtered = filtered.Where(p => (DateTime.UtcNow - p.CreatedAt).TotalDays <= 30);
+
+            return filtered;
+        }
+    }
+            
+    private bool showReportModal = false;
+    private bool showImportErrorsModal = false;
+    private DateTime reportStartDate = DateTime.Today.AddMonths(-1);
+    private DateTime reportEndDate = DateTime.Today;
+    private bool isGeneratingReport = false;
+    private List<ExportLog> lastExports = new();
+
+    public class ExportLog
+    {
+        public string Name { get; set; } = "";
+        public DateTime Date { get; set; }
+    }
+
+    private void OpenReportModal()
+    {
+        showReportModal = true;
+    }
+
+    private void CloseReportModal()
+    {
+        showReportModal = false;
+    }
+
+    private async Task GenerateReport(string format)
+    {
+        isGeneratingReport = true;
+        try
+        {
+            var evolutions = await EvolutionService.GetByPeriodAsync(reportStartDate, reportEndDate);
+
+            if (!evolutions.Any())
+            {
+                Snackbar.Add("Nenhuma evolução encontrada no período selecionado.", Severity.Warning);
+                return;
+            }
+
+            var filename = $"Relatorio_Evolucoes_{DateTime.Now:yyyyMMdd_HHmm}";
+
+            if (format == "txt")
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.AppendLine("RELATÓRIO DE EVOLUÇÕES CLÍNICAS");
+                sb.AppendLine($"PERÍODO: {reportStartDate:dd/MM/yyyy} À {reportEndDate:dd/MM/yyyy}");
+                sb.AppendLine($"Gerado por PetFlow em: {DateTime.Now:dd/MM/yyyy HH:mm:ss}");
+                sb.AppendLine(new string('=', 50));
+                sb.AppendLine();
+
+                var groupedEvolutions = evolutions
+                    .GroupBy(e => e.PatientName)
+                    .OrderBy(g => g.Key);
+
+                foreach (var group in groupedEvolutions)
+                {
+                    sb.AppendLine($"👤 PACIENTE: {group.Key?.ToUpper()}");
+                    sb.AppendLine(new string('-', 30));
+                    
+                    foreach (var evo in group.OrderBy(e => e.Date))
+                    {
+                        sb.AppendLine($"📅 DATA: {evo.Date:dd/MM/yyyy}");
+                        var plainContent = System.Text.RegularExpressions.Regex.Replace(evo.Content, "<.*?>", string.Empty);
+                        sb.AppendLine($"📄 EVOLUÇÃO: {plainContent}");
+                        sb.AppendLine();
+                    }
+                    sb.AppendLine();
+                }
+
+                var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+                var base64 = Convert.ToBase64String(bytes);
+                await JS.InvokeVoidAsync("downloadFile", filename + ".txt", "text/plain", base64);
+            }
+            else
+            {
+                var sbHtml = new System.Text.StringBuilder();
+                sbHtml.Append("<div style='font-family: Arial, sans-serif; padding: 20px;'>");
+                sbHtml.Append("<h1 style='color: #1e3a8a; text-align: center; border-bottom: 2px solid #3b82f6; padding-bottom: 10px;'>RELATÓRIO DE EVOLUÇÕES</h1>");
+                sbHtml.Append($"<p style='text-align: center; color: #666;'>Período: {reportStartDate:dd/MM/yyyy} a {reportEndDate:dd/MM/yyyy}</p>");
+                
+                var groupedEvolutions = evolutions
+                    .GroupBy(e => e.PatientName)
+                    .OrderBy(g => g.Key);
+
+                foreach (var group in groupedEvolutions)
+                {
+                    sbHtml.Append($"<div style='margin-top: 30px; background: #f8fafc; padding: 15px; border-radius: 8px;'>");
+                    sbHtml.Append($"<h3 style='margin: 0; color: #2563eb;'>👤 PACIENTE: {group.Key?.ToUpper()}</h3>");
+                    sbHtml.Append("</div>");
+                    
+                    foreach (var evo in group.OrderBy(e => e.Date))
+                    {
+                        sbHtml.Append("<div style='margin-left: 20px; border-left: 2px solid #e2e8f0; padding-left: 15px; margin-top: 15px;'>");
+                        sbHtml.Append($"<p style='font-weight: bold; font-size: 13px; color: #64748b;'>📅 {evo.Date:dd/MM/yyyy HH:mm}</p>");
+                        sbHtml.Append($"<div style='font-size: 14px; line-height: 1.5;'>{evo.Content}</div>");
+                        sbHtml.Append("</div>");
+                    }
+                }
+                sbHtml.Append("</div>");
+
+                if (format == "pdf")
+                {
+                    await JS.InvokeVoidAsync("generateReceiptPdf", sbHtml.ToString(), filename + ".pdf");
+                }
+                else
+                {
+                    await JS.InvokeVoidAsync("generateReceiptDoc", sbHtml.ToString(), filename + ".doc");
+                }
+            }
+
+            // Log export
+            lastExports.Insert(0, new ExportLog { Name = filename + "." + format, Date = DateTime.Now });
+            if (lastExports.Count > 3) lastExports.RemoveAt(3);
+
+            Snackbar.Add("Relatório gerado com sucesso!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar relatório: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isGeneratingReport = false;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrEmpty(Filter))
+        {
+            activeFilter = Filter;
+        }
+        await LoadPatients();
+        CheckAndOpenPatient();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrEmpty(Filter))
+        {
+            activeFilter = Filter;
+        }
+        CheckAndOpenPatient();
+    }
+
+    private void CheckAndOpenPatient()
+    {
+        if (string.Equals(ActionQuery, "new", StringComparison.OrdinalIgnoreCase) && !_handledNewActionQuery && !isDialogOpen)
+        {
+            _handledNewActionQuery = true;
+            OpenCreateDialog();
+            return;
+        }
+
+        var targetId = Id ?? QueryPatientId;
+        if (targetId.HasValue && Patients.Any() && !isDialogOpen)
+        {
+            var p = Patients.FirstOrDefault(x => x.Id == targetId.Value);
+            if (p != null)
+            {
+                OpenEditDialog(p);
+            }
+        }
+    }
+
+    private async Task LoadPatients()
+    {
+        try 
+        {
+            Patients = await PatientService.GetAllAsync();
+        }
+        catch(Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar {SettingsService.GetPatientLabel(true).ToLower()}: {ex.Message}", Severity.Error);
+        }
+    }
+
+    // Helpers Visual
+    private string GetInitials(string fullName)
+    {
+        if (string.IsNullOrEmpty(fullName)) return "??";
+        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpper();
+        return $"{parts[0][0]}{parts[^1][0]}".ToUpper();
+    }
+
+    private string GetFirstName(string fullName)
+    {
+        return fullName.Split(' ')[0];
+    }
+    
+    private string GetLastName(string fullName)
+    {
+        var parts = fullName.Split(' ');
+        return parts.Length > 1 ? parts[^1] : "";
+    }
+
+    private string GetAvatarColor(string name)
+    {
+        // Simple hash for consistent colors
+        var colors = new[] { "bg-blue-600", "bg-green-600", "bg-purple-600", "bg-orange-600", "bg-pink-600", "bg-teal-600" };
+        var index = Math.Abs(name.GetHashCode()) % colors.Length;
+        return colors[index];
+    }
+
+    private string GetPercentageText(int value)
+    {
+        if (Patients.Count == 0) return "0%";
+        return $"{(int)((double)value / Patients.Count * 100)}%";
+    }
+    
+    private int GetNewPatientsCount()
+    {
+        return Patients.Count(p => (DateTime.UtcNow - p.CreatedAt).TotalDays <= 30);
+    }
+
+    private int GetBirthdayPatientsCount()
+    {
+        var currentMonth = DateTime.Now.Month;
+        return Patients.Count(p => p.BirthDate.HasValue && p.BirthDate.Value.Month == currentMonth);
+    }
+
+    private void OnFilterSelectChanged(ChangeEventArgs e)
+    {
+        var filter = e.Value?.ToString() ?? "all";
+        ApplyFilter(filter);
+    }
+
+    private void ApplyFilter(string filter)
+    {
+        activeFilter = filter;
+        selectedPatientIds.Clear(); // Limpa seleção ao trocar filtro
+        StateHasChanged();
+    }
+
+    private void ToggleSelection(Guid patientId)
+    {
+        if (selectedPatientIds.Contains(patientId))
+            selectedPatientIds.Remove(patientId);
+        else
+            selectedPatientIds.Add(patientId);
+    }
+
+    private void ToggleSelectAll()
+    {
+        if (selectedPatientIds.Count == FilteredPatients.Count())
+            selectedPatientIds.Clear();
+        else
+            selectedPatientIds = FilteredPatients.Select(p => p.Id).ToHashSet();
+    }
+
+    // Actions
+    private void OpenCreateDialog()
+    {
+        patientModel = new CreatePatientDto();
+        isEditMode = false;
+        editingPatientId = null;
+        isDialogOpen = true;
+    }
+    
+    private void OpenEditDialog(PatientDto patient)
+    {
+        patientModel = new UpdatePatientDto
+        {
+            Id = patient.Id,
+            FullName = patient.FullName,
+            Nickname = patient.Nickname,
+            Email = patient.Email,
+            Phone = patient.Phone,
+            CPF = patient.CPF,
+            BirthDate = patient.BirthDate,
+            ZipCode = patient.ZipCode,
+            Address = patient.Address,
+            Number = patient.Number,
+            Complement = patient.Complement,
+            Neighborhood = patient.Neighborhood,
+            City = patient.City,
+            State = patient.State,
+            UF = patient.UF,
+            Country = patient.Country,
+            EmergencyPhone = patient.EmergencyPhone,
+            EmergencyContactName = patient.EmergencyContactName,
+            LandlinePhone = patient.LandlinePhone,
+            RG = patient.RG,
+            Gender = patient.Gender,
+            BloodType = patient.BloodType,
+            ClinicalHistory = patient.ClinicalHistory,
+            Cid10Codes = patient.Cid10Codes,
+            PartnerClinicId = patient.PartnerClinicId,
+            Active = patient.Active
+        };
+        editingPatientId = patient.Id;
+        isEditMode = true;
+        isDialogOpen = true;
+    }
+
+    private async Task HandleSave(CreatePatientDto model)
+    {
+        try
+        {
+            if (isEditMode && editingPatientId.HasValue)
+            {
+                // Ensure we have an UpdatePatientDto with the correct ID
+                UpdatePatientDto updateDto;
+                if (model is UpdatePatientDto ud)
+                {
+                    updateDto = ud;
+                }
+                else
+                {
+                    updateDto = new UpdatePatientDto
+                    {
+                        Id = editingPatientId.Value,
+                        FullName = model.FullName,
+                        Nickname = model.Nickname,
+                        Email = model.Email,
+                        Phone = model.Phone,
+                        CPF = model.CPF,
+                        BirthDate = model.BirthDate,
+                        ZipCode = model.ZipCode,
+                        Address = model.Address,
+                        Number = model.Number,
+                        Complement = model.Complement,
+                        Neighborhood = model.Neighborhood,
+                        City = model.City,
+                        State = model.State,
+                        UF = model.UF,
+                        Country = model.Country,
+                        EmergencyPhone = model.EmergencyPhone,
+                        EmergencyContactName = model.EmergencyContactName,
+                        LandlinePhone = model.LandlinePhone,
+                        RG = model.RG,
+                        Gender = model.Gender,
+                        BloodType = model.BloodType,
+                        ClinicalHistory = model.ClinicalHistory,
+                        Cid10Codes = model.Cid10Codes,
+                        PartnerClinicId = model.PartnerClinicId,
+                        Active = true
+                    };
+                }
+                await PatientService.UpdateAsync(editingPatientId.Value, updateDto);
+                Snackbar.Add($"{SettingsService.GetPatientLabel()} atualizado com sucesso!", Severity.Success);
+            }
+            else
+            {
+                await PatientService.CreateAsync(model);
+                Snackbar.Add($"{SettingsService.GetPatientLabel()} cadastrado com sucesso!", Severity.Success);
+            }
+            await LoadPatients();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void OpenDeleteConfirmation(PatientDto patient)
+    {
+        deletingPatientId = patient.Id;
+        confirmDeleteMessage = $"Tem certeza que deseja inativar/excluir {SettingsService.GetPatientLabel().ToLower()} {patient.FullName}? O histórico clínico, financeiro e de atendimentos será preservado com segurança.";
+        isConfirmDeleteOpen = true;
+    }
+
+    private void OpenBulkDeleteConfirmation()
+    {
+        deletingPatientId = null;
+        confirmDeleteMessage = $"Tem certeza que deseja inativar/excluir os {selectedPatientIds.Count} {SettingsService.GetPatientLabel(true).ToLower()} selecionados? O histórico clínico, financeiro e de atendimentos será preservado com segurança.";
+        isConfirmDeleteOpen = true;
+    }
+
+    private bool isDeleting = false;
+
+    private async Task ConfirmDelete()
+    {
+        isDeleting = true;
+        try 
+        {
+            if (deletingPatientId.HasValue)
+            {
+                await PatientService.DeleteAsync(deletingPatientId.Value);
+                Snackbar.Add($"{SettingsService.GetPatientLabel()} excluído com sucesso!", Severity.Success);
+            }
+            else if (selectedPatientIds.Any())
+            {
+                int successCount = 0;
+                int errorCount = 0;
+                var idsToDelete = selectedPatientIds.ToList();
+                
+                foreach (var id in idsToDelete)
+                {
+                    try 
+                    {
+                        await PatientService.DeleteAsync(id);
+                        successCount++;
+                    }
+                    catch (Exception)
+                    {
+                        errorCount++;
+                    }
+                }
+                
+                if (successCount > 0)
+                    Snackbar.Add($"{successCount} {SettingsService.GetPatientLabel(true).ToLower()} excluídos com sucesso!", Severity.Success);
+                
+                if (errorCount > 0)
+                    Snackbar.Add($"{errorCount} {SettingsService.GetPatientLabel(true).ToLower()} não puderam ser excluídos (possuem agendamentos ou planos ativos).", Severity.Warning);
+                
+                selectedPatientIds.Clear();
+            }
+            
+            await LoadPatients();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao excluir: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            deletingPatientId = null;
+            isConfirmDeleteOpen = false;
+            isDeleting = false;
+        }
+    }
+
+    private void CancelDelete()
+    {
+        deletingPatientId = null;
+    }
+
+    // CSV Import/Export
+    private bool isImporting = false;
+    private ImportPatientsResult? importResult = null;
+
+    private async Task ExportTemplate()
+    {
+        try
+        {
+            var csvContent = ImportService.GenerateTemplate();
+            var bytes = System.Text.Encoding.UTF8.GetBytes(csvContent);
+            var base64 = Convert.ToBase64String(bytes);
+            
+            await JS.InvokeVoidAsync("downloadFile", $"modelo-{SettingsService.GetPatientLabel(true).ToLower()}.csv", "text/csv", base64);
+            Snackbar.Add("Modelo CSV baixado!", Severity.Success);
+            Snackbar.Add("ATENÇÃO: Não altere o cabeçalho e siga fielmente a estrutura dos exemplos.", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao baixar modelo: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        
+        if (file == null) return;
+
+        if (!file.Name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            Snackbar.Add("Por favor, selecione um arquivo CSV", Severity.Warning);
+            return;
+        }
+
+        isImporting = true;
+        StateHasChanged();
+
+        try
+        {
+            using var stream = file.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024); // 5MB max
+            using var reader = new StreamReader(stream);
+            var csvContent = await reader.ReadToEndAsync();
+
+            var patients = ImportService.ParseCsv(csvContent);
+            
+            if (!patients.Any())
+            {
+                Snackbar.Add($"Nenhum {SettingsService.GetPatientLabel().ToLower()} encontrado no arquivo", Severity.Warning);
+                isImporting = false;
+                return;
+            }
+
+            importResult = await ImportService.ImportPatientsAsync(patients);
+            
+            if (importResult.SuccessCount > 0)
+            {
+                await LoadPatients();
+                // Mensagem de sucesso destacada
+                Snackbar.Add($"IMPORTAÇÃO CONCLUÍDA! {importResult.SuccessCount} contatos foram cadastrados com sucesso.", Severity.Success);
+            }
+
+            if (importResult.ErrorCount > 0)
+            {
+                Snackbar.Add($"Atenção: {importResult.ErrorCount} registros não puderam ser importados.", Severity.Warning);
+                showImportErrorsModal = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao importar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isImporting = false;
+            StateHasChanged();
+        }
+    }
+
+    private string GetFriendlyPropertyName(string propertyName)
+    {
+        return propertyName switch
+        {
+            "FullName" => "Nome Completo",
+            "Email" => "E-mail",
+            "Phone" => "Celular",
+            "CPF" => "CPF",
+            "BirthDate" => "Data de Nascimento",
+            "ZipCode" => "CEP",
+            "EmergencyPhone" => "Telefone Emergência",
+            "LandlinePhone" => "Telefone Fixo",
+            "RG" => "RG",
+            "Gender" => "Gênero",
+            "BloodType" => "Tipo Sanguíneo",
+            "Address" => "Logradouro",
+            "Number" => "Número",
+            "Neighborhood" => "Bairro",
+            "City" => "Cidade",
+            "State" => "Estado",
+            "UF" => "UF",
+            "Country" => "País",
+            _ => propertyName
+        };
+    }
+
+    private async Task CopyToClipboard(string? text, string label)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var success = await JS.InvokeAsync<bool>("copyTextToClipboard", text);
+        if (success)
+        {
+            Snackbar.Add($"{label} copiado para a área de transferência!", Severity.Info);
+        }
+    }
+}
+

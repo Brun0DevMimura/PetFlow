@@ -1,0 +1,86 @@
+@page "/patients/{PatientId:guid}/360"
+@using PetFlow.Shared.DTOs.Compliance
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+
+<PageTitle>Prontuário 360° & Auditoria</PageTitle>
+
+<div class="max-w-5xl mx-auto p-4 sm:p-6 pb-24 md:pb-8 space-y-6">
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">Prontuário 360° & Auditoria (ADM-07)</h1>
+            <p class="text-sm text-gray-500">Linha do tempo forense unificada do paciente.</p>
+        </div>
+        <button @onclick='() => NavigationManager.NavigateTo("patients")' class="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold cursor-pointer">
+            ← Voltar
+        </button>
+    </div>
+
+    @if (data != null)
+    {
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <div class="text-lg font-bold text-gray-900">@data.FullName</div>
+                <div class="text-xs text-gray-500">@data.Phone @(string.IsNullOrWhiteSpace(data.Email) ? "" : $"• {data.Email}")</div>
+            </div>
+            <div class="flex flex-wrap gap-2 text-xs font-bold">
+                <span class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700">@data.TotalAppointments Aulas</span>
+                <span class="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700">@data.TotalEvolutions Evoluções</span>
+                <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">@data.TotalPayments Pagamentos</span>
+                <span class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700">@data.TotalContracts Contratos</span>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5 sm:gap-2 text-xs">
+            @foreach (var cat in new[] { "all", "Appointment", "Evolution", "Payment", "Contract", "LGPD", "Audit" })
+            {
+                var isCatActive = selectedCategory == cat;
+                <button @onclick="() => FilterBy(cat)"
+                        class='px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-all @(isCatActive ? "sf-btn-primary" : "sf-btn-tactile")'>
+                    @(cat == "all" ? "Tudo" : cat)
+                </button>
+            }
+        </div>
+
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-100">
+            @foreach (var item in data.Timeline)
+            {
+                <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <span class="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600 mr-2">@item.Category</span>
+                        <span class="font-semibold text-sm text-gray-900">@item.Title</span>
+                        <div class="text-xs text-gray-500 mt-1">@item.Details</div>
+                    </div>
+                    <div class="text-xs text-gray-400 whitespace-nowrap">
+                        @item.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid PatientId { get; set; }
+    private Patient360Dto? data;
+    private string selectedCategory = "all";
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task FilterBy(string cat)
+    {
+        selectedCategory = cat;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        try
+        {
+            data = await Http.GetFromJsonAsync<Patient360Dto>($"api/compliance/patient-360/{PatientId}?category={selectedCategory}");
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

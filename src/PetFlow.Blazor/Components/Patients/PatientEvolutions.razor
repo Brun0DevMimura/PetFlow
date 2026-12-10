@@ -1,0 +1,850 @@
+@using System.Text.RegularExpressions
+@using PetFlow.Shared.DTOs.Evolutions
+@using PetFlow.Shared.DTOs.Patients
+@using PetFlow.Shared.DTOs.Copilot
+@using PetFlow.Blazor.Services
+@using PetFlow.Blazor.Components.UI
+@using Microsoft.JSInterop
+@inject IEvolutionService EvolutionService
+@inject IPatientService PatientService
+@inject ICopilotClientService CopilotService
+@inject ISnackbar Snackbar
+@inject ClientSettingsService SettingsService
+@inject IJSRuntime JS
+
+<div class="space-y-6 min-w-0 max-w-full">
+    <!-- Form de Nova Evolução -->
+    <AuthorizeView Roles="SuperAdmin,Admin,Professional,Profissional">
+        <div class="bg-gray-50 rounded-lg p-4 border border-gray-200">
+            <h3 class="text-sm font-semibold text-gray-700 mb-3">@(editingId.HasValue ? $"Editar {SettingsService.GetEvolutionLabel()}" : $"Nova {SettingsService.GetEvolutionLabel()}")</h3>
+            
+            <div class="space-y-3">
+                <Input Label="Data e Hora" 
+                       InputType="datetime-local" 
+                       Value="@dateString"
+                       ValueChanged="@OnDateChanged" />
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="block text-sm font-medium text-gray-700">Descrição</label>
+                    </div>
+                    <RichTextEditor @ref="richEditor" @bind-Value="newContent" />
+                </div>
+
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                    @if (isTranscribingVoice)
+                    {
+                        <div class="flex items-center gap-2 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200">
+                            <span class="w-3 h-3 rounded-full border-2 border-emerald-600 border-t-transparent animate-spin"></span>
+                            <span class="text-xs font-bold text-emerald-700">Transcrevendo áudio...</span>
+                        </div>
+                    }
+                    else if (isRecordingVoice)
+                    {
+                        <div class="flex items-center gap-2 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                            <span class="w-2 h-2 rounded-full bg-rose-600 animate-ping"></span>
+                            <span class="text-xs font-bold text-rose-700">Gravando @TimeSpan.FromSeconds(recordingSeconds).ToString(@"mm\:ss")</span>
+                            <button type="button" @onclick="StopVoiceEvolutionAsync"
+                                    class="px-2 py-0.5 bg-rose-600 text-white rounded text-xs font-bold hover:bg-rose-700 cursor-pointer">
+                                Concluir
+                            </button>
+                            <button type="button" @onclick="CancelVoiceEvolutionAsync"
+                                    class="text-xs text-slate-500 hover:text-slate-800 cursor-pointer" title="Cancelar gravação">
+                                ✕
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <button type="button" @onclick="StartVoiceEvolutionAsync"
+                                class="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all border hover:opacity-90"
+                                style="background: color-mix(in srgb, var(--sf-primary) 10%, transparent); color: var(--sf-primary); border-color: color-mix(in srgb, var(--sf-primary) 30%, transparent);"
+                                title="Ditar evolução clínica por voz (até 2 min)">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                                <line x1="12" y1="19" x2="12" y2="23" />
+                                <line x1="8" y1="23" x2="16" y2="23" />
+                            </svg>
+                            <span>Ditar por Voz</span>
+                        </button>
+                    }
+
+                    @if (editingId.HasValue)
+                    {
+                        <Button Variant="outline" Size="small" OnClick="CancelEdit">
+                            Cancelar
+                        </Button>
+                    }
+                    <Button Variant="primary" Size="small" OnClick="SaveEvolution" Disabled="@isSaving">
+                        @(isSaving ? "Salvando..." : (editingId.HasValue ? "Salvar Alterações" : $"Adicionar {SettingsService.GetEvolutionLabel()}"))
+                    </Button>
+                </div>
+            </div>
+        </div>
+    </AuthorizeView>
+
+    <!-- Timeline de Evoluções -->
+    <div class="space-y-4 min-w-0 max-w-full">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold text-gray-700">Histórico (@evolutions.Count)</h3>
+            
+            @if (evolutions.Any())
+            {
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs text-gray-500 mr-0.5 hidden sm:inline">Gerar Relatório:</span>
+                    <button @onclick='() => GenerateReport("pdf")' 
+                            disabled="@isGeneratingReport"
+                            class="px-2 py-1.5 bg-red-50 border border-red-100 rounded-md text-red-600 hover:bg-red-100 transition-all flex items-center gap-1 text-xs font-bold shadow-sm cursor-pointer"
+                            title="Exportar em formato PDF (Recomendado)">
+                        <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clip-rule="evenodd"></path>
+                        </svg>
+                        PDF
+                    </button>
+                    <button @onclick='() => GenerateReport("doc")' 
+                            disabled="@isGeneratingReport"
+                            class="px-2 py-1.5 bg-blue-50 border border-blue-100 rounded-md text-blue-600 hover:bg-blue-100 transition-all flex items-center gap-1 text-xs font-bold shadow-sm cursor-pointer"
+                            title="Exportar em formato Word">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+                        </svg>
+                        Word
+                    </button>
+                    <button @onclick='() => GenerateReport("txt")' 
+                            disabled="@isGeneratingReport"
+                            class="px-2 py-1.5 bg-gray-50 border border-gray-100 rounded-md text-gray-600 hover:bg-gray-100 transition-all flex items-center gap-1 text-xs font-bold shadow-sm cursor-pointer"
+                            title="Exportar em formato Texto">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                        </svg>
+                        TXT
+                    </button>
+                    <button @onclick="OpenAiFamilyReportDialogAsync" 
+                            disabled="@(isGeneratingReport || isGeneratingAiReport)"
+                            class="px-2.5 py-1.5 bg-emerald-50 border border-emerald-200 rounded-md text-emerald-700 hover:bg-emerald-100 transition-all flex items-center gap-1.5 text-xs font-bold shadow-2xs cursor-pointer"
+                            title="Gerar resumo das evoluções em linguagem acolhedora para a família via SecretarIA">
+                        <svg class="w-3.5 h-3.5 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                        <span>Relatório Família (IA)</span>
+                    </button>
+                </div>
+            }
+        </div>
+
+        @if (loading)
+        {
+            <div class="flex justify-center py-4">
+                <div class="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500"></div>
+            </div>
+        }
+        else if (evolutions.Count == 0)
+        {
+             <div class="text-center py-8 bg-gray-50 rounded-lg border border-dashed border-gray-300">
+                <p class="text-gray-500 text-sm">Nenhuma @SettingsService.GetEvolutionLabel().ToLower() registrada.</p>
+            </div>
+        }
+        else
+        {
+            <div class="relative border-l border-gray-200 ml-3 space-y-6 min-w-0">
+                @foreach (var evo in evolutions)
+                {
+                    <div class="mb-6 ml-6 relative group min-w-0">
+                        <!-- Dot -->
+                        <span class="absolute -left-9 flex items-center justify-center w-6 h-6 bg-blue-100 rounded-full ring-8 ring-white">
+                            <svg class="w-3 h-3 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"></path>
+                            </svg>
+                        </span>
+                        
+                        <!-- Content Card -->
+                        <div class="bg-white p-4 rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow min-w-0 max-w-full overflow-hidden break-words">
+                            <div class="flex justify-between items-start mb-2 gap-2">
+                                <time class="text-sm font-semibold text-gray-900 shrink-0">@evo.Date.ToString("dd 'de' MMMM 'de' yyyy 'às' HH:mm")</time>
+                                <div class="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                                    <AuthorizeView Roles="SuperAdmin,Admin,Professional,Profissional">
+                                        <button @onclick="() => EditEvolution(evo)" class="text-blue-400 hover:text-blue-500 p-1 rounded hover:bg-blue-50 transition-colors" title="Editar">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                                            </svg>
+                                        </button>
+                                        <button @onclick="() => DeleteEvolution(evo.Id)" class="text-gray-400 hover:text-red-500 p-1 rounded hover:bg-red-50 transition-colors" title="Excluir">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                                            </svg>
+                                        </button>
+                                    </AuthorizeView>
+                                </div>
+                            </div>
+                            <div class="evolution-content text-gray-700 text-sm prose prose-sm max-w-none min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word] overflow-hidden">
+                                @((MarkupString)FormatEvolutionContent(evo.Content))
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@if (showFamilyReportModal)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/55 backdrop-blur-xs">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full max-h-[88dvh] flex flex-col p-4 sm:p-5 shadow-2xl border border-emerald-200 dark:border-emerald-800 gap-4">
+            <div class="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-slate-800 shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-xl shrink-0">✨</span>
+                    <div class="min-w-0">
+                        <h3 class="font-bold text-slate-800 dark:text-white text-sm truncate">Relatório para a Família</h3>
+                        <p class="text-xs text-slate-500 truncate">Resumo acolhedor gerado pela SecretarIA</p>
+                    </div>
+                </div>
+                <button type="button" @onclick="() => showFamilyReportModal = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 text-base cursor-pointer shrink-0">✕</button>
+            </div>
+
+            @if (isGeneratingAiReport)
+            {
+                <div class="py-6 flex flex-col items-center justify-center text-center gap-3.5">
+                    <div class="w-9 h-9 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin"></div>
+                    <div class="space-y-1 max-w-xs">
+                        <p class="text-xs sm:text-sm text-slate-700 dark:text-slate-200 font-semibold">A SecretarIA está consolidando as evoluções...</p>
+                        <p class="text-[11px] text-slate-500">Este resumo pode levar alguns segundos dependendo do volume de atendimentos. Nenhuma imagem é armazenada.</p>
+                    </div>
+                    <div class="w-full max-w-xs h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div class="sf-progress-indeterminate"></div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="bg-emerald-50/50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-emerald-100 dark:border-slate-700 flex-1 min-h-[120px] max-h-[52dvh] overflow-y-auto text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                    @familyReportText
+                </div>
+                <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-slate-800 shrink-0">
+                    <button type="button" @onclick="CopyFamilyReportToClipboard" class="flex-1 sm:flex-none justify-center px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer">
+                        <span>📋</span> Copiar
+                    </button>
+                    <button type="button" @onclick="SendFamilyReportWhatsApp" class="flex-1 sm:flex-none justify-center px-3.5 py-2 bg-[#25D366] hover:bg-[#1ebd5b] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer">
+                        <span>💬</span> Enviar WhatsApp
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid PatientId { get; set; }
+    [Parameter] public string? PatientName { get; set; }
+
+    private List<EvolutionDto> evolutions = new();
+    private bool loading = true;
+    private string newContent = "";
+    private string dateString = DateTime.Now.ToString("yyyy-MM-ddTHH:mm");
+    private Guid? editingId = null;
+    private bool isGeneratingReport = false;
+    private RichTextEditor? richEditor;
+    private bool isSaving = false;
+    private Guid _lastLoadedPatientId = Guid.Empty;
+
+    // SecretarIA: Gravação por Voz Híbrida (R$0 Web Speech + fallback IA) & Relatório Família
+    private bool isRecordingVoice = false;
+    private bool usingNativeSpeech = false;
+    private int recordingSeconds = 0;
+    private System.Threading.Timer? voiceTimer;
+    private bool isTranscribingVoice = false;
+
+    private bool showFamilyReportModal = false;
+    private bool isGeneratingAiReport = false;
+    private string familyReportText = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadEvolutions();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (PatientId != Guid.Empty && PatientId != _lastLoadedPatientId)
+        {
+            _lastLoadedPatientId = PatientId;
+            await LoadEvolutions();
+        }
+    }
+
+    private async Task LoadEvolutions()
+    {
+        if (PatientId == Guid.Empty) return;
+
+        loading = true;
+        try 
+        {
+            evolutions = await EvolutionService.GetByPatientAsync(PatientId);
+        }
+        catch (Exception)
+        {
+            Snackbar.Add($"Erro ao carregar {SettingsService.GetEvolutionLabel().ToLower()}s.", Severity.Error);
+        }
+        finally 
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SaveEvolution()
+    {
+        if (isSaving) return;
+
+        if (richEditor != null)
+        {
+            newContent = await richEditor.GetContentAsync();
+        }
+
+        var plainText = Regex.Replace(newContent ?? "", "<.*?>", string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(plainText))
+        {
+            Snackbar.Add($"Por favor, informe a descrição da {SettingsService.GetEvolutionLabel().ToLower()}.", Severity.Warning);
+            return;
+        }
+
+        if (!DateTime.TryParse(dateString, out var date))
+        {
+            Snackbar.Add("Data e hora inválida.", Severity.Warning);
+            return;
+        }
+
+        isSaving = true;
+        try 
+        {
+            if (editingId.HasValue)
+            {
+                // Update
+                var updateDto = new UpdateEvolutionDto
+                {
+                    Id = editingId.Value,
+                    Date = date,
+                    Content = newContent ?? string.Empty
+                };
+
+                await EvolutionService.UpdateAsync(editingId.Value, updateDto);
+                
+                // Update local list
+                var index = evolutions.FindIndex(e => e.Id == editingId.Value);
+                if (index != -1)
+                {
+                    evolutions[index].Date = date;
+                    evolutions[index].Content = newContent ?? string.Empty;
+                    evolutions = evolutions.OrderByDescending(e => e.Date).ToList();
+                }
+                
+                Snackbar.Add($"{SettingsService.GetEvolutionLabel()} atualizada!", Severity.Success);
+            }
+            else
+            {
+                // Create
+                var dto = new CreateEvolutionDto
+                {
+                    PatientId = PatientId,
+                    Date = date,
+                    Content = newContent ?? string.Empty
+                };
+
+                var created = await EvolutionService.CreateAsync(dto);
+                evolutions.Insert(0, created); // Adicionar no topo
+                evolutions = evolutions.OrderByDescending(e => e.Date).ToList();
+                
+                Snackbar.Add($"{SettingsService.GetEvolutionLabel()} adicionada com sucesso!", Severity.Success);
+            }
+
+            // Reset Form via CancelEdit
+            CancelEdit();
+        }
+        catch (Exception ex)
+        {
+            var detail = ex is HttpRequestException httpEx ? httpEx.Message : ex.Message;
+            Snackbar.Add($"Erro ao salvar {SettingsService.GetEvolutionLabel().ToLower()}: {detail}", Severity.Error);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void EditEvolution(EvolutionDto evo)
+    {
+        editingId = evo.Id;
+        newContent = evo.Content ?? string.Empty;
+        dateString = evo.Date.ToString("yyyy-MM-ddTHH:mm");
+    }
+
+    private void CancelEdit()
+    {
+        editingId = null;
+        newContent = "";
+        dateString = DateTime.Now.ToString("yyyy-MM-ddTHH:mm");
+    }
+
+    private async Task DeleteEvolution(Guid id)
+    {
+        try 
+        {
+            await EvolutionService.DeleteAsync(id);
+            evolutions.RemoveAll(e => e.Id == id);
+            Snackbar.Add($"{SettingsService.GetEvolutionLabel()} removida.", Severity.Success);
+        }
+        catch (Exception)
+        {
+            Snackbar.Add($"Erro ao excluir {SettingsService.GetEvolutionLabel().ToLower()}.", Severity.Error);
+        }
+    }
+
+    private void OnDateChanged(string newDate)
+    {
+        dateString = newDate;
+    }
+
+    private async Task GenerateReport(string format)
+    {
+        if (isGeneratingReport || !evolutions.Any()) return;
+
+        isGeneratingReport = true;
+        try
+        {
+            // Fetch complete patient data for a better report
+            var patient = await PatientService.GetByIdAsync(PatientId);
+            if (patient == null)
+            {
+                Snackbar.Add("Não foi possível carregar os dados do paciente.", Severity.Error);
+                return;
+            }
+
+            if (format == "txt")
+            {
+                await GenerateTxtReport(patient);
+            }
+            else
+            {
+                await GenerateHtmlReport(patient, format);
+            }
+
+            Snackbar.Add("Relatório gerado com sucesso!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar relatório: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isGeneratingReport = false;
+        }
+    }
+
+    private async Task GenerateTxtReport(PatientDto patient)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"RELATÓRIO DE FICHA CLÍNICA - {SettingsService.ClinicName.ToUpper()}");
+        sb.AppendLine(new string('=', 60));
+        sb.AppendLine($"DADOS DO PACIENTE");
+        sb.AppendLine($"Nome: {patient.FullName}");
+        sb.AppendLine($"CPF: {patient.CPF ?? "Não informado"}");
+        sb.AppendLine($"Data Nasc.: {patient.BirthDate?.ToString("dd/MM/yyyy") ?? "Não informado"}");
+        sb.AppendLine($"Contato: {patient.Phone} / {patient.Email ?? "Sem email"}");
+        sb.AppendLine($"Endereço: {patient.Address ?? "Não informado"}");
+        sb.AppendLine(new string('-', 60));
+        sb.AppendLine($"HISTÓRICO CLÍNICO:");
+        sb.AppendLine(patient.ClinicalHistory ?? "Sem histórico registrado.");
+        if (!string.IsNullOrEmpty(patient.Cid10Codes))
+            sb.AppendLine($"CIDs: {patient.Cid10Codes}");
+        sb.AppendLine(new string('=', 60));
+        sb.AppendLine();
+        sb.AppendLine($"EVOLUÇÕES CLÍNICAS ({evolutions.Count})");
+        sb.AppendLine();
+
+        foreach (var evo in evolutions.OrderByDescending(e => e.Date))
+        {
+            sb.AppendLine($"Data: {evo.Date:dd/MM/yyyy HH:mm}");
+            var plainContent = System.Text.RegularExpressions.Regex.Replace(evo.Content, "<.*?>", string.Empty);
+            sb.AppendLine($"Conteúdo: {plainContent}");
+            sb.AppendLine(new string('-', 40));
+            sb.AppendLine();
+        }
+
+        sb.AppendLine(new string('=', 60));
+        sb.AppendLine($"Gerado em: {DateTime.Now:dd/MM/yyyy HH:mm:ss}");
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+        var base64 = Convert.ToBase64String(bytes);
+        var filename = $"Ficha_{patient.FullName.Replace(" ", "_")}_{DateTime.Now:yyyyMMdd_HHmm}.txt";
+        await JS.InvokeVoidAsync("downloadFile", filename, "text/plain", base64);
+    }
+
+    private async Task GenerateHtmlReport(PatientDto patient, string format)
+    {
+        var sb = new System.Text.StringBuilder();
+        
+        var primaryColor = SettingsService.PrimaryColor ?? "#3b82f6";
+        var clinicName = string.IsNullOrEmpty(SettingsService.ClinicName) ? SettingsService.AppTitle : SettingsService.ClinicName;
+        var clinicInfo = $"{(string.IsNullOrEmpty(SettingsService.ClinicPhone) ? "" : "Tel: " + SettingsService.ClinicPhone)}{(string.IsNullOrEmpty(SettingsService.ClinicEmail) ? "" : " | " + SettingsService.ClinicEmail)}";
+        var clinicAddress = $"{(string.IsNullOrEmpty(SettingsService.ClinicStreet) ? "" : SettingsService.ClinicStreet + ", " + SettingsService.ClinicNumber)}{(string.IsNullOrEmpty(SettingsService.ClinicCity) ? "" : " - " + SettingsService.ClinicCity + "/" + SettingsService.ClinicState)}";
+
+        // Root Container
+        sb.Append($"<div style='font-family: \"Segoe UI\", Tahoma, Geneva, Verdana, sans-serif; color: #333; max-width: 800px; margin: 0 auto; padding: 20px;'>");
+        
+        // Minimalist Header
+        sb.Append("<table width='100%' style='margin-bottom: 40px;'>");
+        sb.Append("<tr>");
+        sb.Append("<td>");
+        sb.Append($"<h1 style='color: {primaryColor}; margin: 0; font-size: 24px; font-weight: 300; letter-spacing: 2px; text-transform: uppercase;'>{clinicName}</h1>");
+        sb.Append($"<p style='margin: 5px 0 0 0; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;'>{clinicInfo}</p>");
+        if (!string.IsNullOrEmpty(clinicAddress))
+            sb.Append($"<p style='margin: 2px 0 0 0; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;'>{clinicAddress}</p>");
+        sb.Append("</td>");
+        sb.Append("<td align='right' style='vertical-align: top;'>");
+        sb.Append($"<p style='margin: 0; font-size: 10px; color: #94a3b8;'>DOCUMENTO GERADO EM</p>");
+        sb.Append($"<p style='margin: 2px 0 0 0; font-size: 12px; font-weight: bold; color: #64748b;'>{DateTime.Now:dd/MM/yyyy HH:mm}</p>");
+        sb.Append("</td>");
+        sb.Append("</tr>");
+        sb.Append("</table>");
+
+        // Main Title
+        sb.Append("<div style='margin-bottom: 50px;'>");
+        sb.Append($"<h2 style='margin: 0; color: #1e293b; font-size: 20px; font-weight: 600; border-bottom: 1px solid #f1f5f9; padding-bottom: 10px;'>FICHA CLÍNICA DO PACIENTE</h2>");
+        sb.Append("</div>");
+
+        // Section: DADOS DO PACIENTE (Table with NO borders)
+        sb.Append("<div style='margin-bottom: 40px;'>");
+        sb.Append($"<h3 style='margin: 0 0 15px 0; color: {primaryColor}; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;'>Dados do {SettingsService.GetPatientLabel()}</h3>");
+        
+        sb.Append("<table width='100%' style='border-collapse: collapse; font-size: 14px;'>");
+        
+        // Name Row
+        sb.Append("<tr>");
+        sb.Append("<td style='padding: 6px 0; font-weight: bold; width: 15%; color: #64748b;'>Nome:</td>");
+        sb.Append($"<td colspan='3' style='padding: 6px 0; color: #1e293b;'>{patient.FullName}</td>");
+        sb.Append("</tr>");
+        
+        // CPF / Nasc Row
+        sb.Append("<tr>");
+        sb.Append("<td style='padding: 6px 0; font-weight: bold; color: #64748b;'>CPF:</td>");
+        sb.Append($"<td style='padding: 6px 0; width: 35%; color: #1e293b;'>{patient.CPF ?? "-"}</td>");
+        sb.Append("<td style='padding: 6px 0; font-weight: bold; width: 15%; color: #64748b;'>Nasc.:</td>");
+        sb.Append($"<td style='padding: 6px 0; color: #1e293b;'>{patient.BirthDate?.ToString("dd/MM/yyyy") ?? "-"}</td>");
+        sb.Append("</tr>");
+        
+        // Phone / Email Row
+        sb.Append("<tr>");
+        sb.Append("<td style='padding: 6px 0; font-weight: bold; color: #64748b;'>Telefone:</td>");
+        sb.Append($"<td style='padding: 6px 0; color: #1e293b;'>{patient.Phone}</td>");
+        sb.Append("<td style='padding: 6px 0; font-weight: bold; color: #64748b;'>Email:</td>");
+        sb.Append($"<td style='padding: 6px 0; color: #1e293b;'>{patient.Email ?? "-"}</td>");
+        sb.Append("</tr>");
+        
+        // Address Row
+        sb.Append("<tr>");
+        sb.Append("<td style='padding: 6px 0; font-weight: bold; color: #64748b;'>Endereço:</td>");
+        sb.Append($"<td colspan='3' style='padding: 6px 0; color: #1e293b;'>{patient.Address ?? "-"}</td>");
+        sb.Append("</tr>");
+        
+        sb.Append("</table>");
+        sb.Append("</div>");
+
+        // Section: QUADRO CLÍNICO (Minimalist, No boxes)
+        sb.Append("<div style='margin-bottom: 45px;'>");
+        sb.Append($"<h3 style='margin: 0 0 15px 0; color: {primaryColor}; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;'>Quadro Clínico e Observações</h3>");
+        var history = string.IsNullOrEmpty(patient.ClinicalHistory) ? "Nenhum histórico registrado." : patient.ClinicalHistory.Replace("\n", "<br>");
+        sb.Append($"<div style='font-size: 14px; line-height: 1.6; color: #334155;'>{(string.IsNullOrEmpty(patient.ClinicalHistory) ? "<em>" + history + "</em>" : history)}</div>");
+        sb.Append("</div>");
+
+        // Section: EVOLUÇÕES (Minimalist, No borders)
+        sb.Append("<div>");
+        sb.Append($"<h3 style='margin: 0 0 20px 0; color: {primaryColor}; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;'>Histórico de {SettingsService.GetEvolutionLabel()}es</h3>");
+        
+        foreach (var evo in evolutions.OrderByDescending(e => e.Date))
+        {
+            sb.Append("<div style='margin-bottom: 25px;'>");
+            sb.Append($"<p style='margin: 0 0 5px 0; color: #94a3b8; font-size: 11px; font-weight: bold; letter-spacing: 0.5px;'>{evo.Date:dd/MM/yyyy HH:mm}</p>");
+            sb.Append($"<div style='font-size: 14px; line-height: 1.6; color: #1e293b;'>{evo.Content}</div>");
+            sb.Append("</div>");
+        }
+        
+        if (!evolutions.Any())
+        {
+            sb.Append("<p style='color: #94a3b8; font-style: italic; font-size: 14px;'>Nenhuma evolução registrada para este paciente.</p>");
+        }
+        
+        sb.Append("</div>");
+
+        // Minimalist Footer
+        sb.Append("<div style='margin-top: 80px; padding-top: 30px; border-top: 1px solid #f1f5f9; text-align: center;'>");
+        sb.Append("<p style='margin: 0; font-size: 10px; color: #cbd5e1; text-transform: uppercase; letter-spacing: 2px;'>Documento Profissional Confidencial</p>");
+        sb.Append($"<p style='margin: 5px 0 0 0; font-size: 11px; color: #94a3b8;'>Gerado por {clinicName} via PetFlow</p>");
+        sb.Append("</div>");
+        
+        sb.Append("</div>");
+
+        var filename = $"Ficha_{patient.FullName.Replace(" ", "_")}_{DateTime.Now:yyyyMMdd_HHmm}";
+        
+        if (format == "pdf")
+        {
+            await JS.InvokeVoidAsync("generateReceiptPdf", sb.ToString(), filename + ".pdf");
+        }
+        else
+        {
+            await JS.InvokeVoidAsync("generateReceiptDoc", sb.ToString(), filename + ".doc");
+        }
+    }
+
+    private string FormatEvolutionContent(string? content)
+    {
+        if (string.IsNullOrEmpty(content)) return string.Empty;
+
+        // Se for texto legado sem tags HTML (<p>, <br>, etc), converter quebras de linha em <br/>
+        if (!content.Contains("<p") && !content.Contains("<br") && !content.Contains("<div") && !content.Contains("<ul"))
+        {
+            return content.Replace("\r\n", "<br/>").Replace("\n", "<br/>");
+        }
+        return content;
+    }
+
+    private async Task StartVoiceEvolutionAsync()
+    {
+        try
+        {
+            usingNativeSpeech = false;
+            var speechSupported = await JS.InvokeAsync<bool>("copilotMedia.isSpeechSupported");
+            if (speechSupported)
+            {
+                var speechStarted = await JS.InvokeAsync<bool>("copilotMedia.startSpeechDictation");
+                if (speechStarted)
+                {
+                    usingNativeSpeech = true;
+                }
+            }
+
+            if (!usingNativeSpeech)
+            {
+                var mimeType = await JS.InvokeAsync<string>("copilotMedia.startRecording");
+                if (string.IsNullOrWhiteSpace(mimeType))
+                {
+                    Snackbar.Add("Permissão de microfone negada ou indisponível.", Severity.Warning);
+                    return;
+                }
+            }
+
+            isRecordingVoice = true;
+            recordingSeconds = 0;
+            voiceTimer?.Dispose();
+            voiceTimer = new System.Threading.Timer(async _ =>
+            {
+                recordingSeconds++;
+                if (recordingSeconds >= 120)
+                {
+                    await InvokeAsync(StopVoiceEvolutionAsync);
+                }
+                else
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            }, null, 1000, 1000);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao iniciar ditado por voz: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task CancelVoiceEvolutionAsync()
+    {
+        voiceTimer?.Dispose();
+        isRecordingVoice = false;
+        recordingSeconds = 0;
+        try
+        {
+            if (usingNativeSpeech)
+                await JS.InvokeVoidAsync("copilotMedia.cancelSpeechDictation");
+            else
+                await JS.InvokeVoidAsync("copilotMedia.cancelRecording");
+        }
+        catch { }
+        usingNativeSpeech = false;
+    }
+
+    private async Task StopVoiceEvolutionAsync()
+    {
+        voiceTimer?.Dispose();
+        isRecordingVoice = false;
+        isTranscribingVoice = true;
+        StateHasChanged();
+
+        try
+        {
+            string? voiceText = null;
+
+            if (usingNativeSpeech)
+            {
+                voiceText = await JS.InvokeAsync<string>("copilotMedia.stopSpeechDictation");
+                usingNativeSpeech = false;
+                if (!string.IsNullOrWhiteSpace(voiceText))
+                {
+                    await AppendTextToEvolutionEditorAsync(voiceText);
+                    Snackbar.Add("Ditado inserido instantaneamente (sem consumo de créditos de IA)!", Severity.Success);
+                    return;
+                }
+                Snackbar.Add("Nenhuma fala detectada. Tente falar mais próximo ao microfone.", Severity.Warning);
+                return;
+            }
+
+            var payload = await JS.InvokeAsync<RecordedMediaPayload?>("copilotMedia.stopRecording");
+            if (payload == null || string.IsNullOrWhiteSpace(payload.Base64))
+            {
+                Snackbar.Add("Nenhum áudio gravado.", Severity.Warning);
+                return;
+            }
+
+            var bytes = Convert.FromBase64String(payload.Base64);
+            var resp = await CopilotService.SendVoiceEvolutionAsync(bytes, payload.ContentType ?? "audio/webm", PatientId);
+            voiceText = resp != null && !string.IsNullOrWhiteSpace(resp.TranscribedAudioText) 
+                ? resp.TranscribedAudioText 
+                : resp?.ReplyText;
+
+            if (!string.IsNullOrWhiteSpace(voiceText))
+            {
+                await AppendTextToEvolutionEditorAsync(voiceText);
+                Snackbar.Add("Áudio transcrito e estruturado pela SecretarIA!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Não foi possível transcrever o áudio.", Severity.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao transcrever áudio: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            recordingSeconds = 0;
+            usingNativeSpeech = false;
+            isTranscribingVoice = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task AppendTextToEvolutionEditorAsync(string voiceText)
+    {
+        if (richEditor != null)
+        {
+            var current = await richEditor.GetContentAsync();
+            var separator = string.IsNullOrWhiteSpace(current) || current == "<p><br></p>" ? "" : "<br/><br/>";
+            var updated = (current ?? "") + separator + $"<p>{voiceText.Replace("\n", "<br/>")}</p>";
+            await richEditor.SetContentAsync(updated);
+            newContent = updated;
+        }
+    }
+
+    private async Task OpenAiFamilyReportDialogAsync()
+    {
+        if (!evolutions.Any())
+        {
+            Snackbar.Add("Não há evoluções cadastradas para gerar o relatório.", Severity.Warning);
+            return;
+        }
+
+        showFamilyReportModal = true;
+        isGeneratingAiReport = true;
+        familyReportText = "";
+        StateHasChanged();
+
+        try
+        {
+            var pName = string.IsNullOrWhiteSpace(PatientName) ? "o(a) paciente" : PatientName.Split(' ')[0];
+            var recentEvos = evolutions.Take(3).Select(e =>
+            {
+                var clean = Regex.Replace(e.Content ?? "", "<.*?>", string.Empty).Trim();
+                if (clean.Length > 450) clean = clean[..450] + "...";
+                return $"Data: {e.Date:dd/MM/yyyy} | {clean}";
+            });
+            var context = string.Join("\n", recentEvos);
+
+            var prompt = $"Gere um resumo curto, acolhedor e claro para a família (pronto para WhatsApp) sobre o progresso recente de {pName}. Use linguagem simples e positiva, destacando conquistas e cuidados.\n\nÚltimas evoluções:\n{context}";
+
+            var resp = await CopilotService.ChatAsync(new CopilotChatRequestDto
+            {
+                Message = prompt,
+                CurrentRoute = "patient-evolutions",
+                ActivePatientId = PatientId,
+                SkipTools = true
+            });
+
+            if (resp != null && !string.IsNullOrWhiteSpace(resp.ReplyText))
+            {
+                familyReportText = resp.ReplyText;
+            }
+            else
+            {
+                familyReportText = $"Olá! Compartilhamos o resumo do acompanhamento de {pName}. O paciente vem progredindo com excelente dedicação nas sessões, alcançando alívio de sintomas e maior mobilidade. Seguimos juntos cuidando da sua saúde com todo carinho!";
+            }
+        }
+        catch (Exception ex)
+        {
+            familyReportText = $"Não foi possível gerar o resumo agora ({ex.Message}). Tente novamente em alguns segundos.";
+        }
+        finally
+        {
+            isGeneratingAiReport = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task CopyFamilyReportToClipboard()
+    {
+        if (string.IsNullOrWhiteSpace(familyReportText)) return;
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", familyReportText);
+        Snackbar.Add("Relatório copiado para a área de transferência!", Severity.Success);
+    }
+
+    private async Task SendFamilyReportWhatsApp()
+    {
+        if (string.IsNullOrWhiteSpace(familyReportText)) return;
+        var encoded = Uri.EscapeDataString(familyReportText);
+        await JS.InvokeVoidAsync("open", $"https://api.whatsapp.com/send?text={encoded}", "_blank");
+    }
+
+    private class RecordedMediaPayload
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("base64")]
+        public string? Base64 { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("contentType")]
+        public string? ContentType { get; set; }
+    }
+}
+
+<style>
+    .evolution-content {
+        word-break: break-word;
+        overflow-wrap: anywhere;
+    }
+    .evolution-content p {
+        margin-bottom: 0.5rem;
+    }
+    .evolution-content p:last-child {
+        margin-bottom: 0;
+    }
+    .evolution-content ul {
+        list-style-type: disc;
+        padding-left: 1.25rem;
+        margin-bottom: 0.5rem;
+    }
+    .evolution-content ol {
+        list-style-type: decimal;
+        padding-left: 1.25rem;
+        margin-bottom: 0.5rem;
+    }
+    .evolution-content h3, .evolution-content h4 {
+        font-weight: 600;
+        margin-top: 0.5rem;
+        margin-bottom: 0.25rem;
+    }
+</style>

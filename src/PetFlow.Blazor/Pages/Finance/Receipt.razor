@@ -1,0 +1,178 @@
+@page "/finance/receipt/{PaymentId:guid}"
+@layout EmptyLayout
+@using PetFlow.Shared.DTOs.Payments
+@inject ClientSettingsService SettingsService
+@inject IPaymentService PaymentService
+@inject IJSRuntime JS
+
+<PageTitle>Recibo - @(string.IsNullOrEmpty(SettingsService.ClinicName) ? "PetFlow" : SettingsService.ClinicName)</PageTitle>
+
+<style>
+    :root {
+        --primary-color: @SettingsService.PrimaryColor;
+        --secondary-color: @SettingsService.SecondaryColor;
+    }
+    .text-primary { color: var(--primary-color); }
+    .bg-primary { background-color: var(--primary-color); }
+    .border-primary { border-color: var(--primary-color); }
+</style>
+
+<div class="max-w-4xl mx-auto p-4 md:p-8 print:p-0">
+    <div class="mb-6 flex justify-center items-center print:hidden">
+        <div class="flex gap-2">
+            <button @onclick="PrintReceipt" class="bg-primary hover:opacity-90 text-white px-6 py-2.5 rounded-xl flex items-center gap-2 transition-all hover:scale-105 shadow-md font-bold">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                </svg>
+                Imprimir / Salvar PDF
+            </button>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="flex justify-center p-20">
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        </div>
+    }
+    else if (payment == null)
+    {
+        <div class="bg-red-50 border border-red-200 text-red-700 p-6 rounded-xl text-center">
+            <p class="font-bold text-lg">Recibo não encontrado ou erro ao carregar.</p>
+        </div>
+    }
+    else
+    {
+        <div id="receipt-content" class="sf-paper-sheet bg-white text-slate-900 shadow-xl rounded-2xl overflow-hidden print:shadow-none print:rounded-none"
+             style="background: #FFFFFF !important; color: #11141C !important;">
+            <div class="p-4 sm:p-8 md:p-12">
+                <!-- Receipt Border Container -->
+                <div class="border-[4px] sm:border-[6px] border-double border-primary rounded-lg p-4 sm:p-6 md:p-10 relative">
+                    
+                    <!-- Header Section -->
+                    <div class="flex flex-col md:flex-row justify-between items-start mb-8 sm:mb-12 border-b-2 border-gray-100 pb-6 sm:pb-8 gap-4 sm:gap-6">
+                        <div class="flex items-center gap-4 sm:gap-6">
+                            @if (!string.IsNullOrEmpty(SettingsService.LogoUrl))
+                            {
+                                <img src="@SettingsService.GetFullLogoUrl()" alt="Logo" class="h-14 sm:h-20 w-auto object-contain" />
+                            }
+                            <div>
+                                <h1 class="text-2xl sm:text-4xl font-black text-primary uppercase tracking-tighter leading-none mb-2">
+                                    @(string.IsNullOrEmpty(SettingsService.ClinicName) ? "PetFlow" : SettingsService.ClinicName)
+                                </h1>
+                                <div class="flex items-center gap-2">
+                                    <span class="h-1 w-8 sm:w-12 bg-primary rounded-full"></span>
+                                    <p class="text-gray-500 font-bold uppercase tracking-widest text-xs sm:text-sm">Recibo de Pagamento</p>
+                                </div>
+                                @if (!string.IsNullOrEmpty(SettingsService.ClinicDocument))
+                                {
+                                    <p class="text-xs text-gray-400 mt-1 font-medium">CNPJ/CPF: @SettingsService.ClinicDocument</p>
+                                }
+                            </div>
+                        </div>
+                        <div class="text-left md:text-right w-full md:w-auto">
+                            <div class="text-xl sm:text-3xl font-black bg-primary text-white px-5 py-2 rounded-xl inline-block shadow-lg">
+                                @payment.Amount.ToString("C")
+                            </div>
+                            <p class="text-gray-400 font-medium mt-2 sm:mt-3 text-xs sm:text-sm">Emitido em @DateTime.Now.ToString("dd/MM/yyyy")</p>
+                        </div>
+                    </div>
+
+                    <!-- Content Section -->
+                    <div class="space-y-8 text-xl text-gray-800 leading-relaxed font-medium">
+                        <p class="flex items-baseline gap-3 border-b border-gray-50 pb-2">
+                            <span class="text-gray-400 font-bold text-base uppercase whitespace-nowrap">Recebemos de:</span>
+                            <span class="text-gray-900 font-extrabold">@payment.PatientName</span>
+                        </p>
+                        
+                        <p class="flex items-baseline gap-3 border-b border-gray-50 pb-2">
+                            <span class="text-gray-400 font-bold text-base uppercase whitespace-nowrap">Referente a:</span>
+                            <span class="text-gray-700 font-bold">@payment.PlanName</span>
+                        </p>
+                        
+                        <p class="flex items-baseline gap-3 border-b border-gray-50 pb-2">
+                            <span class="text-gray-400 font-bold text-base uppercase whitespace-nowrap">Valor Total:</span>
+                            <span class="text-gray-900 font-extrabold text-2xl">@payment.Amount.ToString("C")</span>
+                        </p>
+                        
+                        <p class="flex items-baseline gap-3 border-b border-gray-50 pb-2">
+                            <span class="text-gray-400 font-bold text-base uppercase whitespace-nowrap">Forma de Pagamento:</span>
+                            <span class="text-gray-700 font-bold">@(payment.PaymentMethod ?? "Não informada")</span>
+                        </p>
+                    </div>
+
+                    <!-- Clinic Details Footer -->
+                    @if (!string.IsNullOrEmpty(SettingsService.ClinicStreet) || !string.IsNullOrEmpty(SettingsService.ClinicPhone))
+                    {
+                        <div class="mt-12 pt-6 border-t border-gray-100 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-gray-500">
+                            @if (!string.IsNullOrEmpty(SettingsService.ClinicStreet))
+                            {
+                                <div>
+                                    <p class="font-bold text-gray-400 uppercase text-[10px] tracking-widest mb-1">Endereço</p>
+                                    <p>@SettingsService.ClinicStreet, @SettingsService.ClinicNumber</p>
+                                    <p>@SettingsService.ClinicNeighborhood - @SettingsService.ClinicCity/@SettingsService.ClinicState</p>
+                                </div>
+                            }
+                            @if (!string.IsNullOrEmpty(SettingsService.ClinicPhone) || !string.IsNullOrEmpty(SettingsService.ClinicEmail))
+                            {
+                                <div class="md:text-right">
+                                    <p class="font-bold text-gray-400 uppercase text-[10px] tracking-widest mb-1">Contato</p>
+                                    @if (!string.IsNullOrEmpty(SettingsService.ClinicPhone)) { <p>Tel: @SettingsService.ClinicPhone</p> }
+                                    @if (!string.IsNullOrEmpty(SettingsService.ClinicEmail)) { <p>@SettingsService.ClinicEmail</p> }
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <!-- Signature Section -->
+                    <div class="mt-20 flex flex-col items-center">
+                        <div class="w-72 h-[2px] bg-gradient-to-r from-transparent via-gray-300 to-transparent mb-3"></div>
+                        <p class="text-gray-500 font-bold text-sm tracking-wide">Assinatura do Profissional</p>
+                        
+                        <div class="mt-16 flex flex-col items-center gap-2 opacity-40">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-black uppercase text-gray-400 tracking-widest">PetFlow Platinum</span>
+                            </div>
+                            <p class="text-[10px] text-gray-400 font-medium">Sistema de Gestão de Pilates & Fisioterapia</p>
+                        </div>
+                    </div>
+
+                    <!-- Decorative elements -->
+                    <div class="absolute top-4 right-4 text-primary opacity-5 pointer-events-none print:hidden">
+                        <svg class="w-32 h-32" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" />
+                        </svg>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid PaymentId { get; set; }
+    private PaymentDto? payment;
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await SettingsService.LoadSettingsAsync();
+            payment = await PaymentService.GetByIdAsync(PaymentId);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Erro ao carregar recibo: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task PrintReceipt()
+    {
+        await JS.InvokeVoidAsync("window.print");
+    }
+}

@@ -1,0 +1,184 @@
+@page "/help"
+@using Microsoft.AspNetCore.Authorization
+@using PetFlow.Shared.DTOs.Compliance
+@using System.Net.Http.Json
+@attribute [Authorize]
+@inject HttpClient Http
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Ajuda &amp; Suporte — PetFlow</PageTitle>
+
+<div class="max-w-5xl mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-6">
+    <!-- Cabeçalho -->
+    <div class="sf-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+            <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight" style="color: var(--sf-ink)">Central de Ajuda &amp; Suporte</h1>
+            <p class="text-xs sm:text-sm mt-0.5" style="color: var(--sf-muted)">
+                Guias práticos em português, atalho direto para a SecretarIA e abertura de chamado técnico.
+            </p>
+        </div>
+        <button type="button" @onclick='() => NavigationManager.NavigateTo("/secretaria")'
+                class="sf-visor px-4 py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shrink-0">
+            <span>✨</span> Perguntar à SecretarIA
+        </button>
+    </div>
+
+    <!-- Guias Rápidos por Módulo -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div class="sf-card rounded-2xl p-4 space-y-2">
+            <div class="text-lg">📅</div>
+            <h3 class="font-bold text-sm" style="color: var(--sf-ink)">Agenda &amp; Visão de Balcão</h3>
+            <p class="text-xs leading-relaxed" style="color: var(--sf-muted)">
+                Alterne entre Dia, Semana, Mês e Balcão (lado a lado por profissional). Copie aulas com <strong>Ctrl+C / Ctrl+V</strong>, segure 250ms para arrastar e use <strong>Ctrl+Z</strong> para desfazer.
+            </p>
+        </div>
+
+        <div class="sf-card rounded-2xl p-4 space-y-2">
+            <div class="text-lg">🎙️</div>
+            <h3 class="font-bold text-sm" style="color: var(--sf-ink)">Evolução por Voz &amp; Relatório Família</h3>
+            <p class="text-xs leading-relaxed" style="color: var(--sf-muted)">
+                Na ficha do paciente (aba Evoluções), clique em <strong>Ditar por Voz</strong> para transcrever instantaneamente sem gastar créditos de IA, ou gere o <strong>Relatório Família</strong> pronto para WhatsApp.
+            </p>
+        </div>
+
+        <div class="sf-card rounded-2xl p-4 space-y-2">
+            <div class="text-lg">🤖</div>
+            <h3 class="font-bold text-sm" style="color: var(--sf-ink)">SecretarIA vs Automações Gratuitas</h3>
+            <p class="text-xs leading-relaxed" style="color: var(--sf-muted)">
+                Use os botões rápidos da SecretarIA (Agenda de Hoje, Próximo Home Care + Waze, Aniversariantes) sem consumir créditos. Reserve a IA para comandos livres, voz e leitura de exames/PIX.
+            </p>
+        </div>
+
+        <div class="sf-card rounded-2xl p-4 space-y-2">
+            <div class="text-lg">✍️</div>
+            <h3 class="font-bold text-sm" style="color: var(--sf-ink)">Contratos Eletrônicos &amp; PDF</h3>
+            <p class="text-xs leading-relaxed" style="color: var(--sf-muted)">
+                Personalize e salve até 4 modelos de contrato. No celular, a tela gira automaticamente para facilitar a assinatura. Baixe e arquive o PDF assinado com o Certificado de Evidências no seu backup.
+            </p>
+        </div>
+
+        <div class="sf-card rounded-2xl p-4 space-y-2">
+            <div class="text-lg">📱</div>
+            <h3 class="font-bold text-sm" style="color: var(--sf-ink)">Aplicativo Instalado (PWA)</h3>
+            <p class="text-xs leading-relaxed" style="color: var(--sf-muted)">
+                Instale o PetFlow na tela inicial pelo menu lateral. Use os botões <strong>← / →</strong> no topo para navegar e a <strong>Barra Rápida Lateral</strong> retrátil na borda direita para atalhos em 1 toque.
+            </p>
+        </div>
+
+        <div class="sf-card rounded-2xl p-4 space-y-2">
+            <div class="text-lg">🔒</div>
+            <h3 class="font-bold text-sm" style="color: var(--sf-ink)">Equipe &amp; Permissões</h3>
+            <p class="text-xs leading-relaxed" style="color: var(--sf-muted)">
+                Em <strong>Minha Equipe</strong>, o administrador define quais telas cada colaborador acessa, cadastra o WhatsApp do profissional e pode restringir parceiros apenas aos próprios pacientes.
+            </p>
+        </div>
+    </div>
+
+    <!-- P6 / TH2-24: Abertura de Chamado Técnico / Reportar Problema -->
+    <div class="sf-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-xl shrink-0">🛠️</div>
+            <div>
+                <h2 class="text-base font-bold" style="color: var(--sf-ink)">Reportar Problema / Abrir Chamado Técnico</h2>
+                <p class="text-xs mt-0.5" style="color: var(--sf-muted)">
+                    Encontrou algum erro, lentidão ou dificuldade de uso? Envie aqui com a gravidade — seu chamado entra diretamente na fila de prioridade da nossa equipe técnica.
+                </p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="sm:col-span-2">
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Resumo do Problema *</label>
+                <input type="text" @bind="bugTitle" maxlength="200"
+                       placeholder="Ex.: Erro ao salvar evolução no celular"
+                       class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Gravidade *</label>
+                <select @bind="bugSeverity"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="Critico">🔴 Crítico (Impede trabalhar)</option>
+                    <option value="Alto">🟠 Alto (Função importante falhou)</option>
+                    <option value="Medio">🟡 Médio (Incômodo com alternativa)</option>
+                    <option value="Baixo">🟢 Baixo (Sugestão / ajuste visual)</option>
+                </select>
+            </div>
+        </div>
+
+        <div>
+            <label class="block text-xs font-bold uppercase text-slate-500 mb-1">O que aconteceu? (Descreva a tela e os passos) *</label>
+            <textarea @bind="bugDescription" rows="4" maxlength="3000"
+                      placeholder="Conte qual tela você estava usando, o que clicou e qual mensagem apareceu..."
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <p class="text-[11px] text-slate-400">
+                Informações técnicas básicas (navegador e tela) são anexadas automaticamente para acelerar a solução. Nenhuma imagem é armazenada.
+            </p>
+            <button type="button" @onclick="SubmitBugReportAsync" disabled="@isSubmitting"
+                    class="sf-btn-primary px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0">
+                @(isSubmitting ? "Enviando..." : "Enviar Reporte Técnico")
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string bugTitle = "";
+    private string bugDescription = "";
+    private string bugSeverity = "Medio";
+    private bool isSubmitting = false;
+
+    private async Task SubmitBugReportAsync()
+    {
+        if (string.IsNullOrWhiteSpace(bugTitle) || string.IsNullOrWhiteSpace(bugDescription))
+        {
+            Snackbar.Add("Preencha o resumo e a descrição do problema.", Severity.Warning);
+            return;
+        }
+
+        isSubmitting = true;
+        try
+        {
+            string? deviceInfo = null;
+            try
+            {
+                deviceInfo = await JS.InvokeAsync<string>("eval", "`${navigator.platform} | ${window.innerWidth}x${window.innerHeight} | ${navigator.userAgent.slice(0, 120)}`");
+            }
+            catch { }
+
+            var req = new CreateBugReportRequest
+            {
+                Title = bugTitle.Trim(),
+                Description = bugDescription.Trim(),
+                Severity = bugSeverity,
+                CurrentRoute = NavigationManager.ToBaseRelativePath(NavigationManager.Uri),
+                DeviceInfo = deviceInfo
+            };
+
+            var resp = await Http.PostAsJsonAsync("api/compliance/bug-reports", req);
+            if (resp.IsSuccessStatusCode)
+            {
+                bugTitle = "";
+                bugDescription = "";
+                bugSeverity = "Medio";
+                Snackbar.Add("Problema reportado com sucesso! Nossa equipe técnica recebeu na fila de prioridade.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Não foi possível enviar o reporte agora. Tente novamente.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao enviar reporte: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+}

@@ -1,0 +1,396 @@
+@page "/ai-governance"
+@using Microsoft.AspNetCore.Authorization
+@using PetFlow.Shared.DTOs.Copilot
+@using PetFlow.Shared.Utils
+@using PetFlow.Blazor.Services
+@attribute [Authorize(Roles = "Admin,SuperAdmin")]
+@inject ICopilotClientService CopilotService
+@inject ISnackbar Snackbar
+
+<PageTitle>Governança &amp; Limites de IA</PageTitle>
+
+<div class="min-h-screen bg-slate-50 p-3 sm:p-6 pb-24 md:pb-8 max-w-7xl 2xl:max-w-[1600px] mx-auto space-y-6">
+    <div>
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">🤖 Governança &amp; Limites de Uso de IA</h1>
+        <p class="text-xs sm:text-sm text-slate-500">Controle os créditos mensais da SecretarIA, acompanhe o consumo de tokens e custos estimados.</p>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="flex justify-center py-16">
+            <div class="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
+        </div>
+    }
+    else if (overview != null)
+    {
+        var cur = overview.CurrentTenant;
+        var pct = cur.MonthlyLimit > 0 ? Math.Min(100, (int)Math.Round((double)cur.UsedThisMonth / cur.MonthlyLimit * 100)) : 100;
+
+        <!-- KPIs da Clínica Atual -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <span class="text-xs font-semibold text-slate-500">Créditos Usados (Mês)</span>
+                <div class="text-2xl font-bold text-slate-900 mt-1">@cur.UsedThisMonth / @cur.MonthlyLimit</div>
+                <div class="w-full bg-slate-100 rounded-full h-2 mt-2 overflow-hidden">
+                    <div class="h-2 rounded-full @(pct >= 90 ? "bg-rose-500" : pct >= 70 ? "bg-amber-500" : "bg-indigo-600")" style="width: @pct%"></div>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <span class="text-xs font-semibold text-slate-500">Plano &amp; Status IA</span>
+                <div class="text-lg font-bold text-indigo-700 mt-1">@cur.SubscriptionPlan</div>
+                <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-bold @(cur.IsAiEnabled ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800")">
+                    @(cur.IsAiEnabled ? "IA Ativada" : "IA Desativada")
+                </span>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <span class="text-xs font-semibold text-slate-500">Tokens Consumidos</span>
+                <div class="text-xl font-bold text-slate-900 mt-1">@((cur.TotalInputTokens + cur.TotalOutputTokens).ToString("N0"))</div>
+                <span class="text-[11px] text-slate-500">In: @cur.TotalInputTokens.ToString("N0") • Out: @cur.TotalOutputTokens.ToString("N0")</span>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <span class="text-xs font-semibold text-slate-500">Custo Estimado (Mês)</span>
+                <div class="text-2xl font-bold text-emerald-700 mt-1">US$ @cur.EstimatedCostUsd.ToString("N4")</div>
+                <span class="text-[11px] text-slate-500">~ R$ @((cur.EstimatedCostUsd * 5.8m).ToString("N2"))</span>
+            </div>
+        </div>
+
+        <!-- Controle de Limites da Clínica Atual -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Controle de Limites — @cur.TenantName</h2>
+                    <p class="text-xs text-slate-500">
+                        Padrão do plano <strong>@cur.SubscriptionPlan</strong>: <strong>@AiGovernanceHelper.GetDefaultMonthlyCreditsForPlan(cur.SubscriptionPlan) créditos/mês</strong>. Você pode definir um teto personalizado ou pausar a IA.
+                    </p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+                    <input type="checkbox" @bind="ownIsEnabled" class="rounded text-indigo-600 focus:ring-indigo-500" />
+                    <span class="text-xs font-bold text-slate-800">Habilitar SecretarIA</span>
+                </label>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Limite Mensal Personalizado (vazio = padrão do plano)</label>
+                    <input type="number" min="0" max="100000" @bind="ownCustomLimit" placeholder="@AiGovernanceHelper.GetDefaultMonthlyCreditsForPlan(cur.SubscriptionPlan)"
+                           class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                </div>
+
+                <div class="flex gap-2">
+                    <button @onclick="SaveOwnLimitsAsync" disabled="@isSaving"
+                            class="flex-1 py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50">
+                        @(isSaving ? "Salvando..." : "Salvar Limites")
+                    </button>
+                    <button @onclick="ResetOwnToPlanDefaultAsync" disabled="@isSaving"
+                            class="py-2.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
+                        Padrão
+                    </button>
+                </div>
+            </div>
+
+            @if (cur.UsageByFeature.Count > 0)
+            {
+                <div class="pt-3 border-t border-slate-100 flex flex-wrap gap-2">
+                    @foreach (var kv in cur.UsageByFeature)
+                    {
+                        <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 text-xs font-semibold">
+                            @kv.Key: <strong>@kv.Value</strong>
+                        </span>
+                    }
+                </div>
+            }
+        </div>
+
+        <!-- Chave Própria de IA + Mini-Guia Gratuito & Aviso LGPD (P4 / TH2-23) -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-base">🔑</span>
+                        <h2 class="text-base font-bold text-slate-900">Chave Própria de IA da Clínica</h2>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800">Sem limite do plano</span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Deseja conectar sua própria conta do Google Gemini, NVIDIA ou OpenAI? As requisições utilizarão a sua própria chave diretamente.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Mini-Guia de Chaves Gratuitas (Google AI Studio / NVIDIA) + Aviso LGPD -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                    <div class="font-bold text-slate-800">📘 Como obter uma chave no Google AI Studio (Gemini)</div>
+                    <ol class="list-decimal list-inside text-slate-600 space-y-0.5">
+                        <li>Acesse <strong>aistudio.google.com/apikey</strong> com sua conta Google;</li>
+                        <li>Clique em <strong>Criar chave de API</strong> e copie o código (inicia com <code>AIza...</code>);</li>
+                        <li>Cole abaixo selecionando <strong>Google Gemini</strong>.</li>
+                    </ol>
+                </div>
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                    <div class="font-bold text-slate-800">📘 Como obter créditos de teste na NVIDIA (build.nvidia.com)</div>
+                    <ol class="list-decimal list-inside text-slate-600 space-y-0.5">
+                        <li>Acesse <strong>build.nvidia.com</strong> e crie uma conta gratuita de desenvolvedor;</li>
+                        <li>Escolha um modelo aberto (ex.: Minimax ou Mistral) e clique em <strong>Get API Key</strong>;</li>
+                        <li>Copie a chave (inicia com <code>nvapi-...</code>) e cole abaixo em <strong>NVIDIA NIM</strong>.</li>
+                    </ol>
+                </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
+                <div class="font-bold flex items-center gap-1.5">
+                    <span>⚖️</span> Aviso Importante de Privacidade &amp; LGPD (Chaves Gratuitas)
+                </div>
+                <p class="leading-relaxed">
+                    Nos planos <strong>gratuitos</strong> de provedores terceiros (Google AI Studio / NVIDIA), os termos do provedor podem permitir que textos enviados sejam usados para melhoria de modelos.
+                    Embora o PetFlow remova automaticamente dados identificáveis (CPF, RG, telefone e sobrenome) antes do envio, <strong>para máxima conformidade com a LGPD recomendamos ativar uma conta faturada/comercial no provedor</strong>. A escolha e gestão da chave própria são de responsabilidade da clínica.
+                </p>
+                <label class="flex items-start gap-2 pt-1 cursor-pointer font-semibold text-amber-900">
+                    <input type="checkbox" @bind="acceptedByokLgpdNotice" class="mt-0.5 rounded border-amber-400 text-amber-700" />
+                    <span>Estou ciente dos termos de privacidade/LGPD ao utilizar chave própria de terceiros.</span>
+                </label>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Provedor de IA</label>
+                    <select @bind="byokProvider" class="w-full rounded-lg border-slate-300 text-sm px-3 py-2 bg-white">
+                        <option value="gemini">Google Gemini (rápido e econômico)</option>
+                        <option value="nvidia">NVIDIA NIM (modelos abertos)</option>
+                        <option value="openai">OpenAI (GPT-4o / GPT-4o-mini)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Chave de API</label>
+                    <input type="password" @bind="byokApiKey" placeholder="AIzaSy..., nvapi-... ou sk-..." class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                </div>
+                <div class="flex gap-2">
+                    <button type="button" @onclick="SaveByokKeyAsync" disabled="@(!acceptedByokLgpdNotice)"
+                            class="flex-1 py-2.5 px-4 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs disabled:opacity-45 disabled:cursor-not-allowed">
+                        Salvar Chave Própria
+                    </button>
+                    @if (hasByokConfigured)
+                    {
+                        <button type="button" @onclick="RemoveByokKeyAsync" class="py-2.5 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer" title="Remover chave e voltar para créditos do plano">
+                            Remover
+                        </button>
+                    }
+                </div>
+            </div>
+            @if (hasByokConfigured)
+            {
+                <div class="flex items-center gap-2 p-3 bg-emerald-50 rounded-lg border border-emerald-200 text-emerald-800 text-xs">
+                    <span class="font-bold">✓ Chave Própria Ativa:</span>
+                    <span>Seu estúdio está configurado com acesso direto ao provedor <strong>@(byokProvider?.ToUpperInvariant() ?? "IA")</strong>.</span>
+                </div>
+            }
+        </div>
+
+        <!-- Painel Master (SuperAdmin): Todas as Clínicas -->
+        @if (overview.AllTenants != null && overview.AllTenants.Count > 0)
+        {
+            <div class="bg-white rounded-xl border border-indigo-200 shadow-xs overflow-hidden">
+                <div class="px-5 py-3.5 bg-indigo-50/70 border-b border-indigo-100">
+                    <h2 class="text-sm font-bold text-indigo-950">👑 Governança Global de IA por Clínica (Super Admin)</h2>
+                    <p class="text-xs text-indigo-700">Gerencie cotas mensais e ativação da SecretarIA para todos os estúdios do SaaS.</p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-200 text-xs">
+                        <thead class="bg-slate-50 uppercase text-slate-500">
+                            <tr>
+                                <th class="px-4 py-3 text-left">Clínica</th>
+                                <th class="px-4 py-3 text-left">Plano</th>
+                                <th class="px-4 py-3 text-center">Uso / Limite</th>
+                                <th class="px-4 py-3 text-right">Custo Est.</th>
+                                <th class="px-4 py-3 text-center">Ativo</th>
+                                <th class="px-4 py-3 text-center">Novo Limite</th>
+                                <th class="px-4 py-3 text-right">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach (var t in overview.AllTenants)
+                            {
+                                <tr class="hover:bg-slate-50">
+                                    <td class="px-4 py-3 font-bold text-slate-900">@t.TenantName</td>
+                                    <td class="px-4 py-3">@t.SubscriptionPlan</td>
+                                    <td class="px-4 py-3 text-center font-semibold">@t.UsedThisMonth / @t.MonthlyLimit</td>
+                                    <td class="px-4 py-3 text-right font-mono text-emerald-700">US$ @t.EstimatedCostUsd.ToString("N4")</td>
+                                    <td class="px-4 py-3 text-center">
+                                        <input type="checkbox" @bind="t.IsAiEnabled" class="rounded text-indigo-600" />
+                                    </td>
+                                    <td class="px-4 py-3 text-center">
+                                        <input type="number" min="0" @bind="t.MonthlyLimit" class="w-24 rounded border-slate-300 text-xs px-2 py-1 text-center" />
+                                    </td>
+                                    <td class="px-4 py-3 text-right">
+                                        <button @onclick="() => SaveTenantLimitAsync(t)"
+                                                class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold">
+                                            Salvar
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        <!-- Histórico Recente de Auditoria de IA -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 font-bold text-sm text-slate-800">
+                Auditoria Recente de Requisições IA (@overview.RecentLogs.Count)
+            </div>
+            @if (overview.RecentLogs.Count == 0)
+            {
+                <div class="p-8 text-center text-xs text-slate-500">Nenhuma requisição de IA registrada neste mês ainda.</div>
+            }
+            else
+            {
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-200 text-xs">
+                        <thead class="bg-slate-50 uppercase text-slate-500">
+                            <tr>
+                                <th class="px-4 py-2.5 text-left">Data/Hora (UTC)</th>
+                                <th class="px-4 py-2.5 text-left">Profissional</th>
+                                <th class="px-4 py-2.5 text-left">Recurso</th>
+                                <th class="px-4 py-2.5 text-left">Modelo</th>
+                                <th class="px-4 py-2.5 text-right">Tokens (In/Out)</th>
+                                <th class="px-4 py-2.5 text-right">Custo Est.</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach (var log in overview.RecentLogs)
+                            {
+                                var isAuto = log.FeatureType.StartsWith("Automacao:", StringComparison.OrdinalIgnoreCase);
+                                <tr class="hover:bg-slate-50">
+                                    <td class="px-4 py-2.5 font-mono text-slate-600">@log.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                                    <td class="px-4 py-2.5 font-semibold text-slate-900">@log.UserName</td>
+                                    <td class="px-4 py-2.5">
+                                        @if (isAuto)
+                                        {
+                                            <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">⚡ Automação (0 créditos)</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold">🤖 IA • @log.FeatureType</span>
+                                        }
+                                    </td>
+                                    <td class="px-4 py-2.5 text-slate-600">@log.ModelName</td>
+                                    <td class="px-4 py-2.5 text-right font-mono">@log.InputTokens / @log.OutputTokens</td>
+                                    <td class="px-4 py-2.5 text-right font-mono text-emerald-700">@(isAuto ? "R$ 0,00" : $"US$ {log.EstimatedCostUsd:N5}")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private bool isSaving = false;
+    private AiGovernanceOverviewDto? overview;
+
+    private bool ownIsEnabled = true;
+    private int? ownCustomLimit;
+
+    private string byokProvider = "gemini";
+    private string byokApiKey = "";
+    private bool hasByokConfigured = false;
+    private bool acceptedByokLgpdNotice = false;
+
+    private void SaveByokKeyAsync()
+    {
+        if (!acceptedByokLgpdNotice)
+        {
+            Snackbar.Add("Marque a caixa de ciência do aviso de privacidade/LGPD antes de salvar.", Severity.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(byokApiKey))
+        {
+            Snackbar.Add("Informe a chave de API.", Severity.Warning);
+            return;
+        }
+
+        hasByokConfigured = true;
+        Snackbar.Add($"Chave própria ({byokProvider.ToUpperInvariant()}) configurada com sucesso!", Severity.Success);
+    }
+
+    private void RemoveByokKeyAsync()
+    {
+        byokApiKey = "";
+        hasByokConfigured = false;
+        Snackbar.Add("Chave BYOK removida. Estúdio voltou a usar os créditos do plano.", Severity.Info);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            overview = await CopilotService.GetGovernanceOverviewAsync();
+            if (overview != null)
+            {
+                ownIsEnabled = overview.CurrentTenant.IsAiEnabled;
+                ownCustomLimit = overview.CurrentTenant.HasCustomOverride ? overview.CurrentTenant.MonthlyLimit : null;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar governança de IA: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SaveOwnLimitsAsync()
+    {
+        isSaving = true;
+        try
+        {
+            var res = await CopilotService.UpdateOwnTenantLimitsAsync(new UpdateTenantAiLimitDto
+            {
+                IsAiEnabled = ownIsEnabled,
+                MonthlyAiCreditsLimit = ownCustomLimit
+            });
+            if (res != null)
+            {
+                Snackbar.Add("Limites de IA atualizados com sucesso!", Severity.Success);
+                await LoadAsync();
+            }
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task ResetOwnToPlanDefaultAsync()
+    {
+        ownCustomLimit = null;
+        await SaveOwnLimitsAsync();
+    }
+
+    private async Task SaveTenantLimitAsync(AiQuotaStatusDto tenant)
+    {
+        var res = await CopilotService.UpdateTenantLimitsAsync(tenant.TenantId, new UpdateTenantAiLimitDto
+        {
+            IsAiEnabled = tenant.IsAiEnabled,
+            MonthlyAiCreditsLimit = tenant.MonthlyLimit
+        });
+        if (res != null)
+        {
+            Snackbar.Add($"Limite de IA de {tenant.TenantName} atualizado!", Severity.Success);
+            await LoadAsync();
+        }
+    }
+}

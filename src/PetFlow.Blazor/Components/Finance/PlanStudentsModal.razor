@@ -1,0 +1,190 @@
+@using PetFlow.Shared.DTOs.Plans
+@using PetFlow.Blazor.Services
+@using PetFlow.Blazor.Components.UI
+@inject IPlanService PlanService
+@inject ISnackbar Snackbar
+
+<Modal IsOpen="IsOpen" OnClose="Close" Title="@($"Alunos Vinculados — {Plan?.Name}")" Size="large">
+    <ChildContent>
+        @if (Plan != null)
+        {
+            <div class="space-y-5">
+                <!-- Propagação de Reajuste (FIN-05) -->
+                <div class="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
+                    <div class="text-xs font-bold uppercase tracking-wider text-blue-800">Propagar Reajuste de Preço</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1">Novo Valor (R$)</label>
+                            <input type="number" step="0.01" @bind="newPrice" class="w-full px-3 py-2 bg-white border border-blue-200 rounded-lg text-sm" />
+                        </div>
+                        <label class="flex items-center gap-2 text-xs font-medium text-gray-700 pb-2 cursor-pointer">
+                            <input type="checkbox" @bind="updatePendingPayments" class="rounded text-blue-600" />
+                            Atualizar cobranças pendentes
+                        </label>
+                        <button @onclick="PropagateAdjustment" disabled="@isBusy"
+                                class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50">
+                            Aplicar a Todos (@students.Count)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Lista de Alunos + Migração em Massa (FIN-05) -->
+                @if (isLoading)
+                {
+                    <div class="py-8 text-center text-sm text-gray-500">Carregando vínculos ativos...</div>
+                }
+                else if (!students.Any())
+                {
+                    <div class="py-8 text-center text-sm text-gray-500">Nenhum aluno ativo vinculado a este plano.</div>
+                }
+                else
+                {
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between text-xs text-gray-500">
+                            <span>Selecione alunos para migrar de plano em massa:</span>
+                            <button @onclick="ToggleSelectAll" class="text-blue-600 font-semibold hover:underline cursor-pointer">
+                                @(selectedIds.Count == students.Count ? "Desmarcar todos" : "Selecionar todos")
+                            </button>
+                        </div>
+                        <div class="max-h-56 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-xl">
+                            @foreach (var s in students)
+                            {
+                                var isSelected = selectedIds.Contains(s.PatientPlanId);
+                                <label class="flex items-center justify-between px-3.5 py-2.5 hover:bg-gray-50 cursor-pointer text-sm">
+                                    <div class="flex items-center gap-3">
+                                        <input type="checkbox" checked="@isSelected"
+                                               @onchange="(e) => ToggleOne(s.PatientPlanId, (bool)(e.Value ?? false))"
+                                               class="rounded text-blue-600" />
+                                        <div>
+                                            <div class="font-semibold text-gray-800">@s.PatientName</div>
+                                            <div class="text-xs text-gray-400">Valor atual: @s.CurrentPrice.ToString("C") @(s.PaymentDay.HasValue ? $"• Venc. dia {s.PaymentDay}" : "")</div>
+                                        </div>
+                                    </div>
+                                </label>
+                            }
+                        </div>
+
+                        @if (selectedIds.Any())
+                        {
+                            <div class="p-3.5 rounded-xl bg-purple-50 border border-purple-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                                <select @bind="targetPlanId" class="flex-1 px-3 py-2 bg-white border border-purple-200 rounded-lg text-xs font-medium">
+                                    <option value="">Migrar @selectedIds.Count selecionado(s) para...</option>
+                                    @foreach (var other in AllPlans.Where(p => p.Active && p.Id != Plan.Id))
+                                    {
+                                        <option value="@other.Id">@other.Name (@other.Price.ToString("C"))</option>
+                                    }
+                                </select>
+                                <button @onclick="MigrateSelected" disabled="@(isBusy || string.IsNullOrEmpty(targetPlanId))"
+                                        class="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50">
+                                    Migrar em Massa
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <Button Variant="ghost" OnClick="Close">Fechar</Button>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public PlanDto? Plan { get; set; }
+    [Parameter] public List<PlanDto> AllPlans { get; set; } = new();
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private List<PlanStudentLinkDto> students = new();
+    private HashSet<Guid> selectedIds = new();
+    private bool isLoading;
+    private bool isBusy;
+    private decimal newPrice;
+    private bool updatePendingPayments = true;
+    private string targetPlanId = "";
+    private Guid? loadedPlanId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsOpen && Plan != null && loadedPlanId != Plan.Id)
+        {
+            loadedPlanId = Plan.Id;
+            newPrice = Plan.Price;
+            selectedIds.Clear();
+            targetPlanId = "";
+            await LoadStudents();
+        }
+        else if (!IsOpen)
+        {
+            loadedPlanId = null;
+        }
+    }
+
+    private async Task LoadStudents()
+    {
+        if (Plan == null) return;
+        try
+        {
+            isLoading = true;
+            students = await PlanService.GetPlanStudentsAsync(Plan.Id);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { isLoading = false; }
+    }
+
+    private void ToggleSelectAll()
+    {
+        if (selectedIds.Count == students.Count) selectedIds.Clear();
+        else selectedIds = students.Select(s => s.PatientPlanId).ToHashSet();
+    }
+
+    private void ToggleOne(Guid id, bool isChecked)
+    {
+        if (isChecked) selectedIds.Add(id);
+        else selectedIds.Remove(id);
+    }
+
+    private async Task PropagateAdjustment()
+    {
+        if (Plan == null) return;
+        try
+        {
+            isBusy = true;
+            var msg = await PlanService.PropagateAdjustmentAsync(Plan.Id, new PropagatePlanAdjustmentRequest
+            {
+                NewPrice = newPrice,
+                UpdatePendingPayments = updatePendingPayments
+            });
+            Snackbar.Add(msg, Severity.Success);
+            await LoadStudents();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { isBusy = false; }
+    }
+
+    private async Task MigrateSelected()
+    {
+        if (!Guid.TryParse(targetPlanId, out var targetId) || !selectedIds.Any()) return;
+        try
+        {
+            isBusy = true;
+            var msg = await PlanService.BulkMigrateAsync(new BulkMigratePlanRequest
+            {
+                PatientPlanIds = selectedIds.ToList(),
+                TargetPlanId = targetId,
+                UpdatePriceToTargetPlan = true
+            });
+            Snackbar.Add(msg, Severity.Success);
+            selectedIds.Clear();
+            await LoadStudents();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { isBusy = false; }
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+}

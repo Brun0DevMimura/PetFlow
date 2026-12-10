@@ -1,0 +1,60 @@
+{
+  "name": "PetFlow — Gestão Clínica Inteligente",
+  "short_name": "PetFlow",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0E1117",
+  "theme_color": "#0E1117",
+  "description": "Sistema de gestão para clínicas e estúdios de Pilates, Fisioterapia e Home Care: agenda de balcão, evoluções por voz com SecretarIA e financeiro.",
+  "orientation": "portrait-primary",
+  "categories": ["medical", "health", "fitness", "productivity"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/petflow-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Painel Principal",
+      "short_name": "Painel",
+      "url": "/dashboard"
+    },
+    {
+      "name": "Agenda & Balcão",
+      "short_name": "Agenda",
+      "url": "/agenda"
+    },
+    {
+      "name": "Pacientes",
+      "short_name": "Pacientes",
+      "url": "/patients"
+    },
+    {
+      "name": "SecretarIA",
+      "short_name": "SecretarIA",
+      "url": "/secretaria"
+    }
+  ]
+}

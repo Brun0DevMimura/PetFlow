@@ -1,0 +1,132 @@
+@using PetFlow.Shared.Constants
+@using PetFlow.Blazor.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JS
+
+@* P2 / TH2-17: Barra Rápida Lateral Retrátil Global Mobile/PWA (inspirada no Edge Dock) *@
+<AuthorizeView>
+    <Authorized Context="auth">
+        @{
+            var canAgenda = StudioModules.HasAccess(auth.User, StudioModules.Agenda);
+            var canPatients = StudioModules.HasAccess(auth.User, StudioModules.Patients);
+            var canFinance = StudioModules.HasAccess(auth.User, StudioModules.Finance);
+        }
+
+        <div class="md:hidden fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center select-none pointer-events-none">
+            <!-- Alça de Exibir / Esconder (alto contraste em qualquer tema, reativa à paleta) -->
+            <button type="button"
+                    @onclick="ToggleVisibleAsync"
+                    class="pointer-events-auto w-7 h-16 rounded-l-2xl text-white border-2 border-r-0 border-white/70 shadow-xl flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+                    style="background: var(--sf-primary);"
+                    title="@(isExpanded ? "Esconder barra rápida" : "Exibir barra rápida")"
+                    aria-label="@(isExpanded ? "Esconder barra rápida" : "Exibir barra rápida")">
+                <svg class="w-4 h-4 transition-transform duration-200 @(isExpanded ? "" : "rotate-180")" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
+                </svg>
+            </button>
+
+            @if (isExpanded)
+            {
+                <div class="pointer-events-auto backdrop-blur-xl border border-r-0 rounded-l-3xl py-3 px-2.5 shadow-2xl ring-1 ring-black/10 flex flex-col items-center gap-3 animate-in fade-in slide-in-from-right-4 duration-150"
+                     style="background: var(--sf-surface); border-color: var(--sf-border); color: var(--sf-ink);">
+                    @if (canAgenda)
+                    {
+                        <button type="button" @onclick='() => Go("agenda?action=new")'
+                                class="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
+                                title="Nova Consulta">
+                            <span class="w-9 h-9 rounded-full border-2 flex items-center justify-center shadow-xs"
+                                  style="border-color: var(--sf-primary); color: var(--sf-primary); background: color-mix(in srgb, var(--sf-primary) 10%, transparent);">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                            </span>
+                            <span class="text-[9px] font-bold" style="color: var(--sf-ink);">Agenda</span>
+                        </button>
+                    }
+
+                    @if (canPatients)
+                    {
+                        <button type="button" @onclick='() => Go("patients?action=new")'
+                                class="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
+                                title="Novo Paciente">
+                            <span class="w-9 h-9 rounded-full border-2 flex items-center justify-center shadow-xs"
+                                  style="border-color: var(--sf-primary); color: var(--sf-primary); background: color-mix(in srgb, var(--sf-primary) 10%, transparent);">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+                            </span>
+                            <span class="text-[9px] font-bold" style="color: var(--sf-ink);">Paciente</span>
+                        </button>
+                    }
+
+                    <button type="button" @onclick='() => Go("secretaria")'
+                            class="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
+                            title="Abrir SecretarIA">
+                        <span class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-black text-white shadow-sm"
+                              style="background: var(--sf-primary);">
+                            IA
+                        </span>
+                        <span class="text-[9px] font-bold" style="color: var(--sf-ink);">SecretarIA</span>
+                    </button>
+
+                    @if (canFinance)
+                    {
+                        <button type="button" @onclick='() => Go("finance?tab=pdv")'
+                                class="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
+                                title="Nova Venda">
+                            <span class="w-9 h-9 rounded-full border-2 flex items-center justify-center shadow-xs"
+                                  style="border-color: var(--sf-secondary); color: var(--sf-secondary); background: color-mix(in srgb, var(--sf-secondary) 12%, transparent);">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                            </span>
+                            <span class="text-[9px] font-bold" style="color: var(--sf-ink);">Venda</span>
+                        </button>
+
+                        <button type="button" @onclick='() => Go("finance?tab=products")'
+                                class="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
+                                title="Estoque">
+                            <span class="w-9 h-9 rounded-full border-2 flex items-center justify-center shadow-xs"
+                                  style="border-color: var(--sf-primary); color: var(--sf-primary); background: color-mix(in srgb, var(--sf-primary) 10%, transparent);">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                            </span>
+                            <span class="text-[9px] font-bold" style="color: var(--sf-ink);">Estoque</span>
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private bool isExpanded = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var saved = await JS.InvokeAsync<string?>("localStorage.getItem", "sf_edge_dock_open");
+                if (saved == "true")
+                {
+                    isExpanded = true;
+                    StateHasChanged();
+                }
+            }
+            catch { }
+        }
+    }
+
+    private async Task ToggleVisibleAsync()
+    {
+        isExpanded = !isExpanded;
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", "sf_edge_dock_open", isExpanded ? "true" : "false");
+        }
+        catch { }
+    }
+
+    private void Go(string route)
+    {
+        isExpanded = false;
+        NavigationManager.NavigateTo(route);
+    }
+}

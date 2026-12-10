@@ -1,0 +1,443 @@
+@page "/"
+@layout EmptyLayout
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using PetFlow.Blazor.Services
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ClientSettingsService SettingsService
+@inject IJSRuntime JS
+@implements IDisposable
+
+@{
+    var palette = ClientSettingsService.CuratedPalettes.FirstOrDefault(p => p.Key == _activeDemoPaletteKey)
+                  ?? ClientSettingsService.CuratedPalettes[0];
+    var primaryRgb = ClientSettingsService.HexToRgbString(palette.Primary, "255, 77, 28");
+    var secondaryRgb = ClientSettingsService.HexToRgbString(palette.Secondary, "16, 185, 129");
+    var snap = _snapshots[_selectedShiftIndex];
+}
+
+<PageTitle>PetFlow — Precisão Cinética para Estúdios de Pilates e Fisioterapia</PageTitle>
+
+<style>
+    :root {
+        --sf-bg: @palette.Bg;
+        --sf-dot: @palette.Dot;
+        --sf-surface: @palette.Surface;
+        --sf-surface-2: @palette.Surface2;
+        --sf-border: @palette.Border;
+        --sf-ink: @palette.Ink;
+        --sf-muted: @palette.Muted;
+        --sf-visor: @palette.Visor;
+        --sf-visor-2: @palette.Visor2;
+        --sf-visor-ink: @palette.VisorInk;
+        --sf-primary: @palette.Primary;
+        --sf-primary-rgb: @primaryRgb;
+        --sf-secondary: @palette.Secondary;
+        --sf-secondary-rgb: @secondaryRgb;
+    }
+</style>
+
+<div class="min-h-screen pb-16 @(palette.IsDark ? "sf-dark-mode" : "")">
+
+    <!-- ========================================================= -->
+    <!-- DOCK SUPERIOR COM SELETOR AO VIVO DAS 8 PALETAS           -->
+    <!-- ========================================================= -->
+    <header class="sticky top-3 z-50 px-3 sm:px-6">
+        <div class="max-w-6xl mx-auto sf-card rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 backdrop-blur-md">
+            <!-- Marca PetFlow -->
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl flex items-center justify-center shadow-sm" style="background: var(--sf-primary)">
+                    <span class="text-white font-black text-xs tracking-tight">SF</span>
+                </div>
+                <div class="leading-none">
+                    <span class="text-base font-extrabold tracking-tight" style="color: var(--sf-ink)">PetFlow</span>
+                    <span class="block text-[9px] font-mono uppercase tracking-[0.18em] mt-0.5" style="color: var(--sf-muted)">
+                        Gestão Clínica &amp; Home Care
+                    </span>
+                </div>
+            </div>
+
+            <!-- Experimente as 8 Paletas do Sistema na própria Landing Page (Responsivo Mobile + Desktop) -->
+            <div class="w-full sm:w-auto order-3 sm:order-2 flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl border" style="background: var(--sf-surface-2); border-color: var(--sf-border)">
+                <span class="text-[10px] font-mono uppercase" style="color: var(--sf-muted)">Paleta:</span>
+                @foreach (var p in ClientSettingsService.CuratedPalettes)
+                {
+                    var isCurrent = p.Key == palette.Key;
+                    <button type="button"
+                            @onclick="() => SelectDemoPalette(p.Key)"
+                            title="@p.Label — @p.Subtitle"
+                            class="w-4 h-4 rounded-full transition-transform hover:scale-125 cursor-pointer shrink-0 @(isCurrent ? "scale-125 ring-2 ring-offset-1" : "")"
+                            style="background: @p.Primary; border: 1px solid rgba(255,255,255,0.45);">
+                    </button>
+                }
+            </div>
+
+            <!-- Ações de Acesso -->
+            <div class="order-2 sm:order-3 flex items-center gap-1.5 sm:gap-2">
+                <a href="login" class="sf-btn-tactile px-3 py-2 rounded-xl text-xs font-bold no-underline" style="color: var(--sf-ink)">
+                    Entrar
+                </a>
+                <a href="register" class="sf-btn-primary px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold no-underline whitespace-nowrap">
+                    <span class="sm:hidden">Grátis 30d →</span>
+                    <span class="hidden sm:inline">Testar 30 Dias Grátis →</span>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========================================================= -->
+    <!-- CAPÍTULO 1: HERO PALCO REFORMER 60FPS                     -->
+    <!-- ========================================================= -->
+    <section class="max-w-6xl mx-auto px-3 sm:px-6 pt-6">
+        <div class="relative sf-card rounded-[32px] p-7 sm:p-12 min-h-[480px] flex flex-col justify-between overflow-hidden">
+            <canvas id="sf-reformer-mesh" class="absolute inset-0 w-full h-full cursor-crosshair"></canvas>
+
+            <div class="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono pointer-events-none" style="color: var(--sf-muted)">
+                <span>● AUTÔNOMO • EQUIPE REDUZIDA • CLÍNICA PRÓPRIA • HOME CARE • CLÍNICAS PARCEIRAS</span>
+                <span>ATMOSFERA ATIVA: @palette.Label.ToUpperInvariant()</span>
+            </div>
+
+            <div class="relative z-10 max-w-3xl space-y-5 my-8 pointer-events-none">
+                <h1 class="text-4xl sm:text-6xl lg:text-[62px] font-extrabold tracking-[-0.04em] leading-[0.98]" style="color: var(--sf-ink)">
+                    100% no controle da sua agenda — na clínica, no <span style="color: var(--sf-primary)">Home Care</span> ou em parceiras.
+                </h1>
+                <p class="text-sm sm:text-lg max-w-2xl leading-relaxed" style="color: var(--sf-muted)">
+                    Feito para profissionais autônomos e equipes reduzidas de Pilates e Fisioterapia. Organize atendimentos, dite evoluções por voz, gere resumos para famílias, feche repasses de colaboradores e clínicas parceiras e conte com a <strong>SecretarIA</strong> no celular.
+                </p>
+            </div>
+
+            <div class="relative z-10 flex flex-wrap items-center justify-between gap-4">
+                <div class="flex flex-wrap gap-3">
+                    <a href="register" class="sf-btn-primary px-6 py-3.5 rounded-2xl text-sm font-bold no-underline">
+                        Criar Minha Conta Grátis (30 Dias) →
+                    </a>
+                    <a href="#simulador" class="sf-btn-tactile px-5 py-3.5 rounded-2xl text-sm font-bold no-underline" style="color: var(--sf-ink)">
+                        Ver Painel ao Vivo ↓
+                    </a>
+                </div>
+
+                <div class="sf-visor rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs font-mono">
+                    <span>APP INSTALÁVEL (PWA)</span>
+                    <span class="opacity-30">|</span>
+                    <span style="color: var(--sf-secondary)">SECRETARIA IA + VOZ</span>
+                    <span class="opacity-30">|</span>
+                    <span>EVOLUÇÃO CONSTANTE</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- CAPÍTULO 2: SIMULADOR VIVO DO CHRONO-BALCÃO               -->
+    <!-- ========================================================= -->
+    <section id="simulador" class="max-w-6xl mx-auto px-3 sm:px-6 pt-10 space-y-4">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+            <div>
+                <span class="text-[11px] font-mono uppercase tracking-[0.18em] font-bold" style="color: var(--sf-primary)">
+                    Operação em Tempo Real
+                </span>
+                <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1" style="color: var(--sf-ink)">
+                    Tudo o que acontece no seu dia em um único visor.
+                </h2>
+            </div>
+
+            <!-- Seletor Interativo de Turno -->
+            <div class="sf-card rounded-2xl p-1 flex items-center gap-1 text-xs">
+                @for (int i = 0; i < _snapshots.Length; i++)
+                {
+                    var idx = i;
+                    var isSel = _selectedShiftIndex == idx;
+                    <button type="button"
+                            @onclick="() => _selectedShiftIndex = idx"
+                            class="px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer"
+                            style="background: @(isSel ? "var(--sf-primary)" : "transparent"); color: @(isSel ? "#FFFFFF" : "var(--sf-muted)");">
+                        @_snapshots[idx].TabLabel
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="sf-visor rounded-[28px] p-5 sm:p-7 space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+                <div class="flex items-baseline gap-3">
+                    <span class="text-4xl sm:text-5xl font-extrabold tracking-tight sf-tabular">@snap.Clock</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                          style="background: rgba(var(--sf-secondary-rgb), 0.18); color: var(--sf-secondary); border: 1px solid rgba(var(--sf-secondary-rgb), 0.35);">
+                        @snap.StatusBadge
+                    </span>
+                </div>
+
+                <div class="flex items-center gap-6 font-mono text-sm">
+                    <div>
+                        <span class="block text-[10px] opacity-55 uppercase">Receita do Dia</span>
+                        <strong class="sf-tabular text-base">@snap.Revenue</strong>
+                    </div>
+                    <div class="h-7 w-px bg-white/10"></div>
+                    <div>
+                        <span class="block text-[10px] opacity-55 uppercase">Comissões</span>
+                        <strong class="sf-tabular text-base" style="color: var(--sf-secondary)">@snap.Commission</strong>
+                    </div>
+                    <div class="h-7 w-px bg-white/10"></div>
+                    <div>
+                        <span class="block text-[10px] opacity-55 uppercase">Home Care</span>
+                        <strong class="sf-tabular text-base" style="color: var(--sf-primary)">@snap.Distance</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                @foreach (var card in snap.Stations)
+                {
+                    <div class="rounded-2xl p-4 bg-white/5 border border-white/10 flex flex-col justify-between min-h-[152px]">
+                        <div class="flex items-center justify-between text-[10px] font-mono">
+                            <span class="text-white/60 uppercase font-bold">@card.Station</span>
+                            <span class="px-2 py-0.5 rounded-full font-bold" style="background: rgba(var(--sf-primary-rgb), 0.22); color: #FFF">@card.Badge</span>
+                        </div>
+                        <div class="my-3">
+                            <div class="text-xs text-white/65">@card.Professional</div>
+                            <div class="text-lg font-extrabold text-white tracking-tight">@card.Patient</div>
+                            <div class="text-xs text-white/60 mt-0.5">@card.Service</div>
+                        </div>
+                        <div class="pt-2 border-t border-white/10 flex justify-between text-[11px] font-mono text-white/70">
+                            <span>Pacote @card.PackageProgress</span>
+                            <span style="color: var(--sf-secondary)">Comissão @card.CommValue</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- CAPÍTULO 3: BENTO DE ENGENHARIA CLÍNICA (TH2-25)          -->
+    <!-- ========================================================= -->
+    <section class="max-w-6xl mx-auto px-3 sm:px-6 pt-12 space-y-5">
+        <div>
+            <span class="text-[11px] font-mono uppercase tracking-[0.18em] font-bold" style="color: var(--sf-primary)">
+                Para Autônomos e Equipes Enxutas
+            </span>
+            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1" style="color: var(--sf-ink)">
+                Cada rotina pensada com quem atende paciente todo dia.
+            </h2>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+            <div class="md:col-span-7 sf-card sf-card-interactive rounded-[26px] p-6 sm:p-7 space-y-3">
+                <span class="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-white" style="background: var(--sf-primary)">
+                    SECRETARIA • IA &amp; AUTOMAÇÕES
+                </span>
+                <h3 class="text-xl font-extrabold tracking-tight" style="color: var(--sf-ink)">
+                    Agenda por voz, próximo paciente Home Care, rota no Waze/Maps e resumo para famílias.
+                </h3>
+                <p class="text-xs sm:text-sm leading-relaxed" style="color: var(--sf-muted)">
+                    Consulte sua agenda do dia, descubra o próximo paciente com endereço e botão direto para <strong>Waze e Google Maps</strong>, dite evoluções clínicas por voz em segundos e gere um <strong>resumo acolhedor da evolução para enviar à família</strong>. Também lê exames e comprovantes PIX sem salvar fotos no servidor.
+                </p>
+            </div>
+
+            <div class="md:col-span-5 sf-card sf-card-interactive rounded-[26px] p-6 sm:p-7 space-y-3">
+                <span class="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-white" style="background: var(--sf-secondary)">
+                    HOME CARE • CLÍNICA PRÓPRIA • PARCEIRAS
+                </span>
+                <h3 class="text-xl font-extrabold tracking-tight" style="color: var(--sf-ink)">
+                    Fechamento de colaboradores e prestação de contas em 1 clique.
+                </h3>
+                <p class="text-xs sm:text-sm leading-relaxed" style="color: var(--sf-muted)">
+                    Trabalha sozinho, na sua clínica ou presta serviço em clínicas parceiras? Gere <strong>relatórios detalhados de atendimentos por profissional</strong> para fechamento de comissões e prestação de contas transparente com famílias e clínicas parceiras.
+                </p>
+            </div>
+
+            <div class="md:col-span-4 sf-card sf-card-interactive rounded-[26px] p-6 space-y-2.5">
+                <div class="text-xs font-mono font-bold uppercase" style="color: var(--sf-primary)">01 • Comunicação Direta</div>
+                <h4 class="text-base font-extrabold" style="color: var(--sf-ink)">Seu WhatsApp e Seu E-mail</h4>
+                <p class="text-xs leading-relaxed" style="color: var(--sf-muted)">
+                    Sem robôs impessoais: o PetFlow monta automaticamente a mensagem personalizada para você disparar do <strong>seu próprio WhatsApp</strong> ou abrir direto no <strong>seu aplicativo de e-mail</strong>.
+                </p>
+            </div>
+
+            <div class="md:col-span-4 sf-card sf-card-interactive rounded-[26px] p-6 space-y-2.5">
+                <div class="text-xs font-mono font-bold uppercase" style="color: var(--sf-secondary)">02 • Contratos &amp; Financeiro</div>
+                <h4 class="text-base font-extrabold" style="color: var(--sf-ink)">Assinatura na Tela, Planos e Vendas</h4>
+                <p class="text-xs leading-relaxed" style="color: var(--sf-muted)">
+                    Até 4 modelos editáveis de contrato com assinatura horizontal na tela do celular, Certificado de Evidências em PDF, controle de pacotes mensais, recibos e vendas de produtos.
+                </p>
+            </div>
+
+            <div class="md:col-span-4 sf-card sf-card-interactive rounded-[26px] p-6 space-y-2.5">
+                <div class="text-xs font-mono font-bold uppercase" style="color: var(--sf-primary)">03 • Evolução Contínua</div>
+                <h4 class="text-base font-extrabold" style="color: var(--sf-ink)">Ouvindo Quem Mais Importa</h4>
+                <p class="text-xs leading-relaxed" style="color: var(--sf-muted)">
+                    Sistema em constante atualização construído junto com fisioterapeutas e estúdios reais. Instale no celular (App/PWA), escolha entre 8 paletas de cores e tenha canal direto de suporte dentro do app.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- CAPÍTULO 4: PLANOS TRANSPARENTES (30 DIAS GRÁTIS)         -->
+    <!-- ========================================================= -->
+    <section class="max-w-6xl mx-auto px-3 sm:px-6 pt-14 space-y-5">
+        <div class="text-center max-w-xl mx-auto space-y-2">
+            <span class="text-[11px] font-mono uppercase tracking-[0.18em] font-bold" style="color: var(--sf-primary)">
+                Investimento Transparente
+            </span>
+            <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight" style="color: var(--sf-ink)">
+                30 dias grátis. Sem fidelidade.
+            </h2>
+            <p class="text-xs sm:text-sm" style="color: var(--sf-muted)">
+                Comece hoje como autônomo ou com sua equipe e cresça sem trocar de sistema.
+            </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch pt-2">
+            <!-- Starter -->
+            <div class="sf-card rounded-[26px] p-6 flex flex-col justify-between space-y-6">
+                <div class="space-y-3">
+                    <span class="text-xs font-mono uppercase font-bold" style="color: var(--sf-muted)">Autônomo • Solo &amp; Home Care</span>
+                    <div class="flex items-baseline gap-1">
+                        <span class="text-3xl font-extrabold sf-tabular" style="color: var(--sf-ink)">R$ 97</span>
+                        <span class="text-xs" style="color: var(--sf-muted)">/mês</span>
+                    </div>
+                    <ul class="text-xs space-y-2 pt-2" style="color: var(--sf-muted)">
+                        <li>✓ Até 2 usuários inclusos</li>
+                        <li>✓ Agenda, Pacientes, Anamnese e Evoluções por voz</li>
+                        <li>✓ Rota Home Care (Waze/Maps) + WhatsApp e E-mail diretos</li>
+                        <li>✓ 8 Paletas + Logo da sua marca</li>
+                    </ul>
+                </div>
+                <a href="register" class="sf-btn-tactile w-full py-3 rounded-xl text-xs font-bold text-center no-underline" style="color: var(--sf-ink)">
+                    Começar no Autônomo →
+                </a>
+            </div>
+
+            <!-- Pro (Destaque Visor) -->
+            <div class="sf-visor rounded-[28px] p-7 flex flex-col justify-between space-y-6 shadow-2xl md:-translate-y-2">
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-mono uppercase font-bold" style="color: var(--sf-secondary)">Profissional • Estúdio &amp; Equipe</span>
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold text-white" style="background: var(--sf-primary)">
+                            MAIS ESCOLHIDO
+                        </span>
+                    </div>
+                    <div class="flex items-baseline gap-1">
+                        <span class="text-4xl font-extrabold text-white sf-tabular">R$ 197</span>
+                        <span class="text-xs text-white/65">/mês</span>
+                    </div>
+                    <ul class="text-xs space-y-2 pt-2 text-white/80">
+                        <li>✓ Até 6 profissionais + Controle por perfil</li>
+                        <li>✓ Relatórios de fechamento (colaboradores, famílias e parceiras)</li>
+                        <li>✓ SecretarIA (Voz, Resumo p/ Famílias e Leitura de Imagens)</li>
+                        <li>✓ Contratos digitais na tela, Eventos e Venda de Produtos</li>
+                    </ul>
+                </div>
+                <a href="register" class="sf-btn-primary w-full py-3.5 rounded-xl text-xs font-bold text-center no-underline uppercase tracking-wider">
+                    Testar Plano Profissional Grátis →
+                </a>
+            </div>
+
+            <!-- Enterprise -->
+            <div class="sf-card rounded-[26px] p-6 flex flex-col justify-between space-y-6">
+                <div class="space-y-3">
+                    <span class="text-xs font-mono uppercase font-bold" style="color: var(--sf-muted)">Clínicas • Equipes Maiores</span>
+                    <div class="flex items-baseline gap-1">
+                        <span class="text-3xl font-extrabold sf-tabular" style="color: var(--sf-ink)">R$ 347</span>
+                        <span class="text-xs" style="color: var(--sf-muted)">/mês</span>
+                    </div>
+                    <ul class="text-xs space-y-2 pt-2" style="color: var(--sf-muted)">
+                        <li>✓ Equipe ampliada &amp; permissões sob medida</li>
+                        <li>✓ Cota expandida da SecretarIA</li>
+                        <li>✓ Clínicas parceiras ilimitadas &amp; Portabilidade LGPD</li>
+                        <li>✓ Suporte prioritário de implantação</li>
+                    </ul>
+                </div>
+                <a href="register" class="sf-btn-tactile w-full py-3 rounded-xl text-xs font-bold text-center no-underline" style="color: var(--sf-ink)">
+                    Começar no Plano Clínicas →
+                </a>
+            </div>
+        </div>
+    </section>
+
+    <!-- Rodapé Enxuto -->
+    <footer class="max-w-6xl mx-auto px-3 sm:px-6 pt-14">
+        <div class="sf-card rounded-2xl px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs" style="color: var(--sf-muted)">
+            <div class="flex items-center gap-2.5">
+                <span class="w-6 h-6 rounded-lg flex items-center justify-center text-white font-black text-[10px]" style="background: var(--sf-primary)">SF</span>
+                <span class="font-bold" style="color: var(--sf-ink)">PetFlow</span>
+                <span>&copy; @DateTime.Now.Year • Engenharia para clínicas de movimento.</span>
+            </div>
+            <div class="flex items-center gap-5 font-semibold">
+                <a href="login" class="hover:underline" style="color: var(--sf-muted)">Login</a>
+                <a href="register" class="hover:underline" style="color: var(--sf-primary)">Criar Conta</a>
+            </div>
+        </div>
+    </footer>
+</div>
+
+@code {
+    private string _activeDemoPaletteKey = "kinetic";
+    private int _selectedShiftIndex = 0;
+
+    private record DemoStation(string Station, string Professional, string Patient, string Service, string Badge, string PackageProgress, string CommValue);
+    private record DemoShift(string TabLabel, string Clock, string StatusBadge, string Revenue, string Commission, string Distance, DemoStation[] Stations);
+
+    private readonly DemoShift[] _snapshots =
+    [
+        new("Manhã (09:30)", "09:30", "PICO MANHÃ • 3 PROFISSIONAIS", "R$ 2.480", "R$ 892", "6,2 km",
+        [
+            new("REFORMER 01", "Dra. Ana", "Mariana Costa", "Pilates Clínico", "EM SESSÃO", "04/08", "R$ 56"),
+            new("ROTA HOME CARE", "Dr. Bruno", "Roberto Alves", "Fisio Domiciliar • Clínica Parceira", "EM ROTA", "07/10", "R$ 80"),
+            new("ORTOPEDIA", "Dra. Carla", "Camila Freitas", "Reabilitação LCA", "CONFIRMADO", "02/12", "R$ 64")
+        ]),
+        new("Tarde (15:00)", "15:00", "RITMO FORTE • TARDE", "R$ 3.640", "R$ 1.320", "14,8 km",
+        [
+            new("CADILLAC 01", "Dra. Ana", "Fernanda Lima", "Pilates Gestante", "EM SESSÃO", "06/08", "R$ 56"),
+            new("JANELA DE ENCAIXE", "Dr. Bruno", "Horário Disponível", "1 toque para encaixar paciente", "LIVRE", "--/--", "R$ 0"),
+            new("HOME CARE", "Dra. Carla", "Sr. Henrique Dias", "Geriatria Domiciliar", "CONCLUÍDO", "10/10", "R$ 90")
+        ]),
+        new("Fechamento (19:30)", "19:30", "CAIXA CONSOLIDADO • 96%", "R$ 4.890", "R$ 1.840", "18,2 km",
+        [
+            new("REFORMER 01", "Dra. Ana", "Lucas Andrade", "Pilates Performance", "RENOVAR PLANO", "08/08", "R$ 60"),
+            new("TERAPIA MANUAL", "Dr. Bruno", "Patrícia Gomes", "Liberação Miofascial", "CONCLUÍDO", "01/04", "R$ 72"),
+            new("RESUMO DO DIA", "Equipe (3)", "18/19 sessões realizadas", "Evoluções e comissões salvas", "FECHADO", "96%", "R$ 1.840")
+        ])
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (authState.User.Identity?.IsAuthenticated ?? false)
+        {
+            Navigation.NavigateTo("/dashboard");
+            return;
+        }
+
+        await SettingsService.LoadAppearanceOnlyAsync();
+        var active = SettingsService.ResolveActivePalette();
+        if (active.Key != "custom")
+        {
+            _activeDemoPaletteKey = active.Key;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("kineticLanding.initSpringMesh", "sf-reformer-mesh");
+            }
+            catch { }
+        }
+    }
+
+    private void SelectDemoPalette(string key)
+    {
+        _activeDemoPaletteKey = key;
+        SettingsService.ApplyPalette(key);
+    }
+
+    public void Dispose()
+    {
+        _ = JS.InvokeVoidAsync("kineticLanding.dispose");
+    }
+}

@@ -1,0 +1,1995 @@
+@page "/dashboard"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using PetFlow.Blazor.Services
+@using PetFlow.Shared.Constants
+@using PetFlow.Shared.DTOs.Appointments
+@using PetFlow.Shared.DTOs.Auth
+@using PetFlow.Shared.DTOs.Patients
+@using PetFlow.Shared.DTOs.Dashboard
+@using PetFlow.Domain.Entities
+@using System.Net
+@attribute [Authorize]
+@implements IDisposable
+@inject ClientSettingsService SettingsService
+@inject IDashboardService DashboardService
+@inject IAppointmentService AppointmentService
+@inject IPatientService PatientService
+@inject IAnamnesisService AnamnesisService
+@inject IMessageTemplateService MessageService
+@inject IPaymentService PaymentService
+@inject IAuthService AuthService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavManager
+@inject IJSRuntime JS
+
+<PageTitle>Painel - @SettingsService.AppTitle</PageTitle>
+
+<div class="p-3 sm:p-6 pb-24 md:pb-8 max-w-7xl 2xl:max-w-[1600px] mx-auto transition-all space-y-4 sm:space-y-5">
+    <!-- TH2-14 & TH2-15 + SPRINT P2: Barra de Filtro limpa no Mobile/PWA (sem botões extras e sem emojis) -->
+    <div class="flex flex-wrap items-center justify-between gap-2.5 sf-card rounded-2xl px-3.5 py-2.5">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+            <span class="text-xs font-bold uppercase tracking-wider shrink-0" style="color: var(--sf-muted)">Visão:</span>
+            @if (isRestrictedToOwnPatients)
+            {
+                <span class="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold truncate">
+                    Minha Agenda (@currentUserName)
+                </span>
+            }
+            else
+            {
+                <select value="@selectedProfessionalId" @onchange="OnProfessionalFilterChanged"
+                        class="max-w-[260px] w-full sm:w-auto px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-semibold outline-none focus:ring-2 cursor-pointer"
+                        style="background: var(--sf-surface-2); border-color: var(--sf-border); color: var(--sf-ink);">
+                    <option value="">Geral (Toda a Clínica)</option>
+                    @foreach (var prof in dashboardProfessionals)
+                    {
+                        <option value="@prof.Id">@prof.FullName</option>
+                    }
+                </select>
+            }
+        </div>
+
+        <div class="hidden sm:flex items-center gap-1.5 shrink-0">
+            @if (canViewFinance)
+            {
+                <button type="button" @onclick="ToggleRevenuePrivacy"
+                        class="p-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                        style="background: var(--sf-surface-2); border-color: var(--sf-border); color: var(--sf-ink);"
+                        title="@(showRevenueValues ? "Ocultar valores financeiros" : "Mostrar valores financeiros")">
+                    @if (showRevenueValues)
+                    {
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                    }
+                    else
+                    {
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                        </svg>
+                    }
+                </button>
+            }
+            <button type="button" @onclick="() => showIndicatorsSection = !showIndicatorsSection"
+                    class="p-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors"
+                    style="background: var(--sf-surface-2); border-color: var(--sf-border); color: var(--sf-muted);"
+                    title="@(showIndicatorsSection ? "Retrair indicadores" : "Expandir indicadores")">
+                <svg class="w-4 h-4 transition-transform duration-200 @(showIndicatorsSection ? "rotate-180" : "")" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
+        </div>
+    </div>
+    @{
+        var activeRate = totalPatientsCount > 0 ? Math.Min(100, (int)Math.Round((double)activePatientsCount / totalPatientsCount * 100)) : (appointmentsTodayCount > 0 ? Math.Min(100, (int)Math.Round((double)todayCompletedCount / appointmentsTodayCount * 100)) : 86);
+        var ringOffset = (251.2 * (1.0 - activeRate / 100.0)).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+        var chronoMinutes = 7 * 60 + selectedChronoSlot * 30;
+        var chronoTimeLabel = $"{chronoMinutes / 60:D2}:{chronoMinutes % 60:D2}";
+        var needleLeftPct = ((double)selectedChronoSlot / 26.0 * 100.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+        var distinctProfsToday = Math.Max(1, todayAppointments.Select(a => a.ProfessionalName).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Count());
+        var homeCareTodayCount = todayAppointments.Count(a => a.IsHomeCare);
+        var slotAppts = todayAppointments
+            .Where(a => Math.Abs((a.Start.Hour * 60 + a.Start.Minute) - chronoMinutes) <= 45 && a.Status != AppointmentStatus.Canceled)
+            .OrderBy(a => a.Start)
+            .Take(2)
+            .ToList();
+    }
+
+    <!-- ============================================================== -->
+    <!-- HERO INSTRUMENT: VISOR CHRONO-BALCÃO + PULSO & ANEL REATIVO    -->
+    <!-- ============================================================== -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <!-- Visor OLED Chrono-Balcão (8 col) -->
+        <section class="lg:col-span-8 sf-visor rounded-[24px] p-4 sm:p-6 flex flex-col justify-between">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                    <div class="text-[10px] font-mono uppercase tracking-[0.16em] opacity-65">
+                        Chrono-Balcão • Passe o cursor ou toque na régua horária
+                    </div>
+                    <div class="flex flex-wrap items-baseline gap-2.5 mt-1">
+                        <span class="text-3xl sm:text-5xl font-extrabold tracking-tight sf-tabular">@chronoTimeLabel</span>
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                              style="background: rgba(var(--sf-secondary-rgb), 0.18); color: var(--sf-secondary); border: 1px solid rgba(var(--sf-secondary-rgb), 0.35);">
+                            @appointmentsTodayCount HOJE • @distinctProfsToday PROFISSIONAL(IS)
+                        </span>
+                        @if (slotAppts.Any())
+                        {
+                            <span class="text-xs text-white/80 truncate max-w-[260px]">
+                                → @string.Join(" • ", slotAppts.Select(a => $"{a.Start:HH:mm} {a.PatientName}"))
+                            </span>
+                        }
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-4 font-mono text-right">
+                    <div>
+                        <div class="text-[10px] opacity-55 uppercase">Concluídos</div>
+                        <div class="text-sm sm:text-base font-bold sf-tabular" style="color: var(--sf-secondary)">
+                            @todayCompletedCount / @appointmentsTodayCount
+                        </div>
+                    </div>
+                    <div class="h-7 w-px bg-white/10"></div>
+                    <div>
+                        <div class="text-[10px] opacity-55 uppercase">Home Care</div>
+                        <div class="text-sm sm:text-base font-bold sf-tabular" style="color: var(--sf-primary)">
+                            @homeCareTodayCount rota(s)
+                        </div>
+                    </div>
+                    <button type="button"
+                            @onclick='() => NavManager.NavigateTo("/agenda")'
+                            class="sf-btn-primary px-3 py-2 rounded-xl text-[11px] font-sans font-bold whitespace-nowrap cursor-pointer">
+                        Balcão ↗
+                    </button>
+                </div>
+            </div>
+
+            <!-- Régua Magnética de 27 Ticks (07:00 às 20:00) -->
+            <div class="relative pt-5 pb-1 select-none">
+                <div class="absolute top-1 bottom-4 w-0.5 z-20 pointer-events-none transition-all duration-100"
+                     style="left: @needleLeftPct%; background: var(--sf-primary);">
+                    <div class="w-3 h-3 -ml-[5px] -mt-1 rounded-full border-2 border-white"
+                         style="background: var(--sf-primary); box-shadow: 0 0 12px var(--sf-primary);"></div>
+                </div>
+
+                <div class="flex items-end justify-between h-11 gap-0.5">
+                    @for (int i = 0; i <= 26; i++)
+                    {
+                        var idx = i;
+                        var slotMin = 7 * 60 + idx * 30;
+                        var isFullHour = idx % 2 == 0;
+                        var dist = Math.Abs(idx - selectedChronoSlot);
+                        var boost = Math.Max(0, 1.0 - dist / 4.0);
+                        var hasApptInTick = todayAppointments.Any(a => Math.Abs((a.Start.Hour * 60 + a.Start.Minute) - slotMin) < 30 && a.Status != AppointmentStatus.Canceled);
+                        var barHeight = (int)Math.Round((isFullHour ? 16 : 9) + boost * 22);
+                        var barColor = dist == 0
+                            ? "var(--sf-primary)"
+                            : (hasApptInTick ? "var(--sf-secondary)" : (boost > 0.2 ? "rgba(255,255,255,0.85)" : (isFullHour ? "rgba(255,255,255,0.38)" : "rgba(255,255,255,0.14)")));
+
+                        <button type="button"
+                                @onmouseenter="() => SetChronoSlot(idx)"
+                                @onclick="() => SetChronoSlot(idx)"
+                                @ontouchstart="() => SetChronoSlot(idx)"
+                                title="@($"{slotMin / 60:D2}:{slotMin % 60:D2}")"
+                                class="flex-1 h-full flex items-end justify-center cursor-ew-resize focus:outline-none">
+                            <span class="w-full rounded-full transition-all duration-100"
+                                  style="height: @(barHeight)px; background: @barColor;"></span>
+                        </button>
+                    }
+                </div>
+                <!-- Controle deslizante tátil para celular/touch com retorno automático ao horário atual após 5s (TH2-17) -->
+                <div class="mt-2 md:hidden">
+                    <input type="range" min="0" max="26" value="@selectedChronoSlot"
+                           @oninput="OnChronoRangeInput"
+                           aria-label="Deslizar horário na régua"
+                           class="w-full accent-[#FF4D1C] h-1.5 bg-white/15 rounded-lg cursor-pointer" />
+                </div>
+                <div class="flex justify-between text-[10px] font-mono opacity-45 mt-1.5 px-0.5">
+                    <span>07h</span><span>09h</span><span>11h</span><span>13h</span><span>15h</span><span>17h</span><span>19h</span><span>20h</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Módulo Esculpido de Pulso Financeiro (TH2-14/15/17: só aparece se autorizado, respeita botão de olho e pode ser minimizado) -->
+        @if (canViewFinance)
+        {
+            <section class="lg:col-span-4 sf-card rounded-[24px] p-4 sm:p-5 flex flex-col justify-between">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-xs font-semibold" style="color: var(--sf-muted)">Receita Confirmada (Mês)</span>
+                            <button type="button" @onclick="ToggleRevenuePrivacy"
+                                    class="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+                                    style="color: var(--sf-muted)"
+                                    title="@(showRevenueValues ? "Ocultar valores" : "Mostrar valores")">
+                                @if (showRevenueValues)
+                                {
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                    </svg>
+                                }
+                                else
+                                {
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                                    </svg>
+                                }
+                            </button>
+                        </div>
+                        <div @onclick='() => NavManager.NavigateTo("/finance")'
+                             class="text-xl sm:text-2xl font-extrabold tracking-tight sf-tabular mt-0.5 cursor-pointer" style="color: var(--sf-ink)">
+                            @(showRevenueValues ? monthlyRevenuePaid.ToString("C") : "R$ •••••")
+                        </div>
+                        <span class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold"
+                              style="background: rgba(var(--sf-secondary-rgb), 0.14); color: var(--sf-secondary);">
+                            A receber: @(showRevenueValues ? monthlyRevenuePending.ToString("C0") : "R$ •••")
+                        </span>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" @onclick="() => showRevenueChart = !showRevenueChart"
+                                class="p-1.5 rounded-lg border cursor-pointer transition-colors"
+                                style="background: var(--sf-surface-2); border-color: var(--sf-border); color: var(--sf-muted);"
+                                title="@(showRevenueChart ? "Retrair gráfico" : "Expandir gráfico")">
+                            <svg class="w-4 h-4 transition-transform duration-200 @(showRevenueChart ? "rotate-180" : "")" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                            </svg>
+                        </button>
+                        @if (showRevenueChart)
+                        {
+                            <!-- Anel Radial Reativo à Paleta -->
+                            <div class="relative w-14 h-14 shrink-0" title="Taxa de engajamento / presença">
+                                <svg viewBox="0 0 100 100" class="w-full h-full -rotate-90">
+                                    <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(120,125,140,0.15)" stroke-width="10" />
+                                    <circle cx="50" cy="50" r="40" fill="none"
+                                            stroke="var(--sf-primary)" stroke-width="10" stroke-linecap="round"
+                                            stroke-dasharray="251.2" stroke-dashoffset="@ringOffset"
+                                            style="transition: stroke-dashoffset 600ms ease, stroke 300ms ease;" />
+                                </svg>
+                                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                    <span class="text-xs font-extrabold sf-tabular" style="color: var(--sf-ink)">@activeRate%</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                @if (showRevenueChart)
+                {
+                    <!-- Curva Dinâmica Reativa à Paleta do Usuário -->
+                    <div @onclick='() => NavManager.NavigateTo("/finance")' class="h-14 sm:h-16 w-full mt-3 cursor-pointer">
+                        <svg viewBox="0 0 300 72" class="w-full h-full overflow-visible">
+                            <defs>
+                                <linearGradient id="sfDashGrad" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="var(--sf-primary)" stop-opacity="0.26" />
+                                    <stop offset="100%" stop-color="var(--sf-primary)" stop-opacity="0" />
+                                </linearGradient>
+                            </defs>
+                            <path d="M 0 62 C 42 58, 68 32, 108 40 C 148 48, 174 20, 216 28 C 252 34, 272 12, 295 8 L 295 72 L 0 72 Z" fill="url(#sfDashGrad)" />
+                            <path class="sf-pulse-curve" d="M 0 62 C 42 58, 68 32, 108 40 C 148 48, 174 20, 216 28 C 252 34, 272 12, 295 8"
+                                  fill="none" stroke="var(--sf-primary)" stroke-width="2.8" stroke-linecap="round" />
+                            <circle cx="295" cy="8" r="4.2" fill="var(--sf-primary)" />
+                        </svg>
+                    </div>
+                }
+            </section>
+        }
+    </div>
+
+    <!-- Indicadores Compactos Colapsáveis (TH2-17) -->
+    @if (showIndicatorsSection)
+    {
+    <div class="grid grid-cols-2 sm:grid-cols-3 @(canViewFinance ? "lg:grid-cols-5" : "lg:grid-cols-4") gap-2.5 sm:gap-3">
+        <!-- 1. Atend. Hoje -->
+        <div class="sf-card sf-card-interactive rounded-2xl p-2.5 sm:p-3.5 cursor-pointer flex flex-col justify-between"
+             @onclick='() => NavManager.NavigateTo($"/agenda?view=day&date={DateTime.Today:yyyy-MM-dd}")'
+             title="Ver atendimentos de hoje na Agenda">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-blue-700 truncate">Atend. Hoje</span>
+                <div class="w-6 h-6 rounded-md bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                </div>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-2">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@appointmentsTodayCount</span>
+                @if (todayCompletedCount > 0)
+                {
+                    <span class="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                        @todayCompletedCount conc.
+                    </span>
+                }
+                else
+                {
+                    <span class="text-slate-400 text-[10px] font-medium whitespace-nowrap">0 conc.</span>
+                }
+            </div>
+        </div>
+
+        <!-- 2. Pacientes Ativos -->
+        <div class="bg-white rounded-xl p-2.5 sm:p-3 border border-slate-200/90 shadow-xs hover:border-teal-300 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer flex flex-col justify-between"
+             @onclick='() => NavManager.NavigateTo("/patients?filter=active")'
+             title="Ver pacientes ativos">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-teal-700 truncate">@SettingsService.GetPatientLabel(true) Ativos</span>
+                <div class="w-6 h-6 rounded-md bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                    </svg>
+                </div>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-2">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@activePatientsCount</span>
+                @if (totalPatientsCount > 0)
+                {
+                    <span class="text-teal-600 text-[11px] font-bold whitespace-nowrap">
+                        ↗@((int)Math.Round((double)activePatientsCount / totalPatientsCount * 100))%
+                    </span>
+                }
+            </div>
+        </div>
+
+        <!-- 3. Atend. no Mês -->
+        <div class="bg-white rounded-xl p-2.5 sm:p-3 border border-slate-200/90 shadow-xs hover:border-indigo-300 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer flex flex-col justify-between"
+             @onclick="OpenAppointmentsModal"
+             title="Clique para ver atendimentos detalhados do mês">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-indigo-700 truncate">Atend. no Mês</span>
+                <div class="w-6 h-6 rounded-md bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                    </svg>
+                </div>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-2">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@appointmentsCurrentMonthCount</span>
+                @if (appointmentsLastMonthCount > 0)
+                {
+                    var diff = ((appointmentsCurrentMonthCount - appointmentsLastMonthCount) * 100.0 / appointmentsLastMonthCount);
+                    <span class="@(diff >= 0 ? "text-indigo-600" : "text-rose-600") text-[11px] font-bold whitespace-nowrap" title="Mês Anterior: @appointmentsLastMonthCount">
+                        @(diff >= 0 ? "+" : "")@diff.ToString("F0")%
+                    </span>
+                }
+            </div>
+        </div>
+        
+        <!-- 4. Em Aberto (somente com permissão financeira) -->
+        @if (canViewFinance)
+        {
+        <div class="bg-white rounded-xl p-2.5 sm:p-3 border border-slate-200/90 shadow-xs hover:border-amber-300 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer flex flex-col justify-between"
+             @onclick='() => NavManager.NavigateTo("/finance")'
+             title="Ir para Financeiro">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-amber-700 truncate">Em Aberto</span>
+                <div class="w-6 h-6 rounded-md bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-2">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@(showRevenueValues ? pendingPaymentsCount.ToString() : "••")</span>
+                @if (overduePaymentsCount > 0)
+                {
+                    <span class="bg-rose-50 text-rose-700 text-[10px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap">
+                        @(showRevenueValues ? $"{overduePaymentsCount} atrasadas" : "•• atras.")
+                    </span>
+                }
+                else
+                {
+                    <span class="text-slate-400 text-[10px] font-medium whitespace-nowrap">0 atrasadas</span>
+                }
+            </div>
+        </div>
+        }
+
+        <!-- 5. Cancelados -->
+        <div class="bg-white rounded-xl p-2.5 sm:p-3 border border-slate-200/90 shadow-xs hover:border-red-300 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer flex flex-col justify-between"
+             @onclick="OpenCanceledModal"
+             title="Clique para ver agendamentos cancelados e gráficos">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-red-700 truncate">Cancelados</span>
+                <div class="w-6 h-6 rounded-md bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+            </div>
+            <div class="flex items-baseline justify-between gap-1 mt-2">
+                <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">@appointmentsCanceledCurrentMonthCount</span>
+                @{
+                    var cancelRate = appointmentsCurrentMonthCount > 0 ? (appointmentsCanceledCurrentMonthCount * 100.0 / appointmentsCurrentMonthCount) : 0;
+                }
+                <span class="text-red-600 text-[10px] font-bold whitespace-nowrap">
+                    Taxa @cancelRate.ToString("F1")%
+                </span>
+            </div>
+        </div>
+    </div>
+    }
+
+    <!-- Layout Principal em 2 Colunas Assimétricas no Desktop (65% / 35%) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+        
+        <!-- ============================================== -->
+        <!-- COLUNA PRINCIPAL (Esquerda - 65% a 70%)       -->
+        <!-- ============================================== -->
+        <div class="lg:col-span-7 xl:col-span-8 space-y-5 sm:space-y-6">
+            
+            <!-- 1. Agenda de Hoje Expandida -->
+            <div class="bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden flex flex-col justify-between">
+                <!-- Header -->
+                <div class="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shadow-2xs">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h2 class="font-bold text-gray-900 text-base sm:text-lg">Agenda de Hoje</h2>
+                                <span class="text-xs text-slate-500 font-medium">(@DateTime.Today.ToString("dd/MM - dddd", new System.Globalization.CultureInfo("pt-BR")))</span>
+                            </div>
+                            <p class="text-xs text-gray-500">Acompanhe e confirme os atendimentos do dia</p>
+                        </div>
+                    </div>
+
+                    <!-- Pills de Filtro Rápido -->
+                    <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl self-start sm:self-auto text-xs font-semibold">
+                        <button @onclick='() => todayFilter = "all"' 
+                                class="px-2.5 py-1 rounded-lg transition-all cursor-pointer @(todayFilter == "all" ? "bg-white text-blue-600 shadow-2xs" : "text-slate-600 hover:text-slate-900")">
+                            Todos (@todayAppointments.Count)
+                        </button>
+                        <button @onclick='() => todayFilter = "pending"' 
+                                class="px-2.5 py-1 rounded-lg transition-all cursor-pointer @(todayFilter == "pending" ? "bg-white text-amber-600 shadow-2xs" : "text-slate-600 hover:text-slate-900")">
+                            Pendentes (@(todayAppointments.Count - todayCompletedCount))
+                        </button>
+                        <button @onclick='() => todayFilter = "completed"' 
+                                class="px-2.5 py-1 rounded-lg transition-all cursor-pointer @(todayFilter == "completed" ? "bg-white text-emerald-600 shadow-2xs" : "text-slate-600 hover:text-slate-900")">
+                            Concluídos (@todayCompletedCount)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Lista de Atendimentos de Hoje -->
+                <div class="divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
+                    @if (!FilteredTodayAppointments.Any())
+                    {
+                        <div class="p-8 sm:p-12 text-center my-auto">
+                            <div class="w-14 h-14 bg-blue-50 text-blue-500 rounded-2xl flex items-center justify-center mx-auto mb-3 border border-blue-100 shadow-2xs">
+                                <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                </svg>
+                            </div>
+                            <h3 class="text-base font-bold text-gray-900 mb-1">Dia livre ou sem agendamentos</h3>
+                            <p class="text-xs sm:text-sm text-gray-500 max-w-sm mx-auto mb-4">
+                                @(todayFilter != "all" ? "Nenhum atendimento corresponde a este filtro de status hoje." : "Nenhum atendimento marcado para hoje. Deseja agendar um novo paciente?")
+                            </p>
+                            <div class="flex items-center justify-center gap-2">
+                                <button @onclick='() => NavManager.NavigateTo("/agenda")' 
+                                        class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer">
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                                    </svg>
+                                    Novo Agendamento
+                                </button>
+                                @if (todayFilter != "all")
+                                {
+                                    <button @onclick='() => todayFilter = "all"' 
+                                            class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-colors cursor-pointer">
+                                        Ver Todos
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        @if (selectedTodayAppointmentIds.Count > 0)
+                        {
+                            <div class="px-3.5 py-2.5 bg-blue-50/90 border-b border-blue-200/80 flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-blue-900">
+                                    @selectedTodayAppointmentIds.Count atendimento(s) selecionado(s)
+                                </span>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <button type="button" disabled="@isBulkUpdatingStatus"
+                                            @onclick="() => ApplyBulkAppointmentStatus(AppointmentStatus.Confirmed)"
+                                            class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50">
+                                        Confirmar
+                                    </button>
+                                    <button type="button" disabled="@isBulkUpdatingStatus"
+                                            @onclick="() => ApplyBulkAppointmentStatus(AppointmentStatus.Completed)"
+                                            class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50">
+                                        Concluir
+                                    </button>
+                                    <button type="button" disabled="@isBulkUpdatingStatus"
+                                            @onclick="() => ApplyBulkAppointmentStatus(AppointmentStatus.Absent)"
+                                            class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50">
+                                        Falta
+                                    </button>
+                                    <button type="button" disabled="@isBulkUpdatingStatus"
+                                            @onclick="() => ApplyBulkAppointmentStatus(AppointmentStatus.Canceled)"
+                                            class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50">
+                                        Cancelar
+                                    </button>
+                                    <button type="button" @onclick="() => selectedTodayAppointmentIds.Clear()"
+                                            class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 text-[11px] font-semibold cursor-pointer">
+                                        Limpar
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                        @foreach (var appt in FilteredTodayAppointments.OrderBy(a => a.Start))
+                        {
+                            var isSelected = selectedTodayAppointmentIds.Contains(appt.Id);
+                            <div class="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors group @(isSelected ? "bg-blue-50/40" : "")">
+                                <div class="flex items-center gap-3 sm:gap-4">
+                                    <input type="checkbox"
+                                           checked="@isSelected"
+                                           @onchange="(e) => ToggleTodayAppointmentSelection(appt.Id, (bool)(e.Value ?? false))"
+                                           title="Selecionar para alteração em massa"
+                                           class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0" />
+                                    <div class="text-center min-w-[56px] py-1 px-2 rounded-lg bg-slate-50 border border-slate-200/80 shrink-0">
+                                        <p class="text-sm font-black text-slate-900">@appt.Start.ToString("HH:mm")</p>
+                                        <p class="text-[10px] text-slate-500 font-medium">@appt.End.ToString("HH:mm")</p>
+                                    </div>
+                                    <div class="h-8 w-px bg-slate-200 hidden sm:block shrink-0"></div>
+                                    <div>
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <p class="font-bold text-gray-900 text-sm sm:text-base hover:text-blue-600 cursor-pointer transition-colors"
+                                               @onclick='() => NavManager.NavigateTo($"/patients/{appt.PatientId}")'>
+                                                @appt.PatientName
+                                            </p>
+                                            <span class="@GetStatusClass(appt.Status) text-[10px] font-bold px-2 py-0.5 rounded-full border">
+                                                @GetStatusLabel(appt.Status)
+                                            </span>
+                                        </div>
+                                        <div class="flex items-center gap-2 text-xs text-gray-500 mt-0.5">
+                                            <span>Profissional: <strong class="text-gray-700">@(string.IsNullOrEmpty(appt.ProfessionalName) ? "Não definido" : appt.ProfessionalName)</strong></span>
+                                            @if (!string.IsNullOrEmpty(appt.Notes))
+                                            {
+                                                <span class="text-slate-300">·</span>
+                                                <span class="truncate max-w-[200px]" title="@appt.Notes">@appt.Notes</span>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                                    <select value="@appt.Status.ToString()"
+                                            @onchange="(e) => QuickChangeAppointmentStatus(appt, e)"
+                                            title="Alterar status rapidamente"
+                                            class="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer">
+                                        <option value="@AppointmentStatus.Scheduled">Agendado</option>
+                                        <option value="@AppointmentStatus.Confirmed">Confirmado</option>
+                                        <option value="@AppointmentStatus.Completed">Concluído</option>
+                                        <option value="@AppointmentStatus.Absent">Falta</option>
+                                        <option value="@AppointmentStatus.Canceled">Cancelado</option>
+                                    </select>
+                                    <button @onclick='() => NavManager.NavigateTo("/agenda")'
+                                            class="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                                            title="Ver na Agenda Completa">
+                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+
+                <!-- Footer -->
+                <div class="p-3 bg-slate-50/60 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span class="text-slate-500 font-medium">Total: <strong class="text-slate-700">@appointmentsTodayCount</strong> atendimentos</span>
+                    <button @onclick='() => NavManager.NavigateTo("/agenda")' class="font-bold text-blue-600 hover:text-blue-700 cursor-pointer">
+                        Abrir Agenda Completa ➔
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. Ocupação Semanal da Clínica (TH2-17: Colapsável / Minificável) -->
+            <div class="bg-white rounded-2xl shadow-xs border border-slate-200/90 p-3.5 sm:p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2 @(showWeeklyOccupancy ? "mb-4" : "")">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-gray-900 text-sm sm:text-base">Ocupação Semanal</h3>
+                            <p class="hidden sm:block text-xs text-gray-500">Distribuição de sessões de Segunda a Sábado</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="bg-indigo-50 text-indigo-700 text-xs font-bold px-2.5 py-1 rounded-full border border-indigo-100">
+                            @totalWeekAppointments sessões
+                        </span>
+                        <button type="button" @onclick="() => showWeeklyOccupancy = !showWeeklyOccupancy"
+                                class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer">
+                            @(showWeeklyOccupancy ? "Minimizar" : "Exibir")
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Grid dos Dias da Semana -->
+                @if (showWeeklyOccupancy)
+                {
+                <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-3">
+                    @foreach (var day in weekOccupancy)
+                    {
+                        var maxDay = weekOccupancy.Any() ? Math.Max(1, weekOccupancy.Max(w => w.Count)) : 1;
+                        var barPercent = Math.Clamp((int)Math.Round((double)day.Count / maxDay * 100), 12, 100);
+                        <div class="p-2.5 rounded-xl border flex flex-col justify-between transition-all @(day.IsToday ? "bg-blue-50/40 border-blue-300 ring-2 ring-blue-100 shadow-2xs" : "bg-slate-50/60 border-slate-200/80 hover:border-slate-300")">
+                            <div class="flex items-center justify-between text-[11px] mb-2">
+                                <span class="font-bold @(day.IsToday ? "text-blue-700" : "text-slate-600")">@day.DayName</span>
+                                @if (day.IsToday)
+                                {
+                                    <span class="bg-blue-600 text-white text-[9px] font-black px-1.5 py-0.2 rounded-full">HOJE</span>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400 text-[10px]">@day.ShortDate</span>
+                                }
+                            </div>
+                            
+                            <!-- Visual Bar -->
+                            <div class="w-full bg-slate-200/80 rounded-full h-2 overflow-hidden mb-2">
+                                <div class="h-full rounded-full transition-all duration-500 @(day.IsToday ? "bg-blue-600" : day.Count > 0 ? "bg-indigo-500" : "bg-slate-300")" 
+                                     style="width: @(day.Count > 0 ? barPercent : 0)%"></div>
+                            </div>
+
+                            <div class="flex items-baseline justify-between">
+                                <span class="text-base sm:text-lg font-black text-slate-900 tracking-tight">@day.Count</span>
+                                <span class="text-[10px] text-slate-500 font-medium">@(day.Count == 1 ? "sessão" : "sessões")</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+                }
+            </div>
+        </div>
+
+        <!-- ============================================== -->
+        <!-- COLUNA OPERACIONAL (Direita - 30% a 35%)       -->
+        <!-- ============================================== -->
+        <div class="lg:col-span-5 xl:col-span-4 space-y-5 sm:space-y-6">
+
+            <!-- 3. Hub de Ações Rápidas -->
+            <div class="bg-white rounded-2xl shadow-xs border border-slate-200/90 p-4 sm:p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="font-bold text-gray-900 text-sm sm:text-base flex items-center gap-1.5">
+                        <span>⚡</span> Ações Rápidas
+                    </h3>
+                    <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Atalhos</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <!-- 1. Novo Agendamento (Modal In-Place) -->
+                    <button @onclick="OpenQuickAppointment"
+                            class="p-3 rounded-xl bg-blue-50/60 hover:bg-blue-100/80 text-blue-700 border border-blue-200/70 flex flex-col items-start gap-1.5 transition-all active:scale-[0.98] cursor-pointer group text-left shadow-2xs">
+                        <div class="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                            </svg>
+                        </div>
+                        <span class="text-xs font-bold leading-tight">Novo Agendamento</span>
+                    </button>
+
+                    <!-- 2. Novo Paciente (Modal In-Place) -->
+                    <button @onclick="OpenQuickPatient"
+                            class="p-3 rounded-xl bg-teal-50/60 hover:bg-teal-100/80 text-teal-700 border border-teal-200/70 flex flex-col items-start gap-1.5 transition-all active:scale-[0.98] cursor-pointer group text-left shadow-2xs">
+                        <div class="w-7 h-7 rounded-lg bg-teal-600 text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+                            </svg>
+                        </div>
+                        <span class="text-xs font-bold leading-tight">Novo @SettingsService.GetPatientLabel()</span>
+                    </button>
+
+                    <!-- 3. SecretarIA (Abre Drawer no Desktop ou Tela Cheia no Mobile) -->
+                    <button @onclick="OpenSecretariaAsync"
+                            class="p-3 rounded-xl bg-indigo-50/60 hover:bg-indigo-100/80 text-indigo-700 border border-indigo-200/70 flex flex-col items-start gap-1.5 transition-all active:scale-[0.98] cursor-pointer group text-left shadow-2xs">
+                        <div class="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform font-bold text-xs">
+                            IA
+                        </div>
+                        <span class="text-xs font-bold leading-tight">SecretarIA</span>
+                    </button>
+
+                    <!-- 4. Gestão de Equipe (Aponta para /settings/team) -->
+                    <button @onclick='() => NavManager.NavigateTo("/settings/team")'
+                            class="p-3 rounded-xl bg-purple-50/60 hover:bg-purple-100/80 text-purple-700 border border-purple-200/70 flex flex-col items-start gap-1.5 transition-all active:scale-[0.98] cursor-pointer group text-left shadow-2xs">
+                        <div class="w-7 h-7 rounded-lg bg-purple-600 text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                            </svg>
+                        </div>
+                        <span class="text-xs font-bold leading-tight">Gestão de Equipe</span>
+                    </button>
+
+                    <!-- 5. Nova Venda (PDV Rápido) -->
+                    <button @onclick='() => NavManager.NavigateTo("/finance?tab=pdv")'
+                            class="p-3 rounded-xl bg-emerald-50/60 hover:bg-emerald-100/80 text-emerald-700 border border-emerald-200/70 flex flex-col items-start gap-1.5 transition-all active:scale-[0.98] cursor-pointer group text-left shadow-2xs">
+                        <div class="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                            </svg>
+                        </div>
+                        <span class="text-xs font-bold leading-tight">Nova Venda</span>
+                    </button>
+
+                    <!-- 6. Estoque de Produtos -->
+                    <button @onclick='() => NavManager.NavigateTo("/finance?tab=products")'
+                            class="p-3 rounded-xl bg-amber-50/60 hover:bg-amber-100/80 text-amber-700 border border-amber-200/70 flex flex-col items-start gap-1.5 transition-all active:scale-[0.98] cursor-pointer group text-left shadow-2xs">
+                        <div class="w-7 h-7 rounded-lg bg-amber-600 text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                            </svg>
+                        </div>
+                        <span class="text-xs font-bold leading-tight">Estoque</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 4. Confirmar Amanhã -->
+            <div class="bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden">
+                <div class="p-4 border-b border-orange-100 bg-orange-50/70 flex justify-between items-center">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-7 h-7 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-gray-900 text-sm">Confirmar Amanhã</h3>
+                            <p class="text-[10px] text-gray-500">@DateTime.Today.AddDays(1).ToString("dd/MM - dddd", new System.Globalization.CultureInfo("pt-BR"))</p>
+                        </div>
+                    </div>
+                    <span class="bg-orange-100 text-orange-800 text-xs font-bold px-2 py-0.5 rounded-full border border-orange-200">
+                        @tomorrowAppointments.Count
+                    </span>
+                </div>
+
+                <div class="divide-y divide-slate-100 max-h-[300px] overflow-y-auto">
+                    @if (!tomorrowAppointments.Any())
+                    {
+                        <div class="p-6 text-center">
+                            <p class="text-gray-400 text-xs italic">Nenhum agendamento para confirmar amanhã.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        @foreach (var appt in tomorrowAppointments)
+                        {
+                            <div class="p-3 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <span class="text-xs font-black text-slate-800 shrink-0">@appt.Start.ToString("HH:mm")</span>
+                                    <div class="min-w-0">
+                                        <p class="font-semibold text-gray-900 text-xs truncate">@appt.PatientName</p>
+                                        <p class="text-[10px] text-gray-400 truncate">@(string.IsNullOrEmpty(appt.ProfessionalName) ? "Equipe" : appt.ProfessionalName)</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button @onclick="() => SendWhatsApp(appt)"
+                                            class="p-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg transition-colors border border-emerald-200 cursor-pointer"
+                                            title="Enviar WhatsApp de Confirmação">
+                                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                                            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
+                                        </svg>
+                                    </button>
+                                    <button @onclick="() => ConfirmAppointment(appt)"
+                                            class="p-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg transition-colors border border-blue-200 cursor-pointer"
+                                            title="Confirmar Presença">
+                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+
+            <!-- 5. Radar de Reengajamento (Alunos sem Agendamento) -->
+            <div class="bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden">
+                <div class="p-4 border-b border-amber-100 bg-amber-50/70 flex justify-between items-center">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-gray-900 text-sm">Radar de Reengajamento</h3>
+                            <p class="text-[10px] text-gray-500">Alunos ativos sem agendamento futuro</p>
+                        </div>
+                    </div>
+                    <span class="bg-amber-100 text-amber-800 text-xs font-bold px-2 py-0.5 rounded-full border border-amber-200">
+                        @patientsWithoutAppointmentCount
+                    </span>
+                </div>
+
+                <div class="divide-y divide-slate-100 max-h-[300px] overflow-y-auto">
+                    @if (!patientsWithoutAppointment.Any())
+                    {
+                        <div class="p-6 text-center">
+                            <p class="text-emerald-700 text-xs font-semibold">🎉 Excelente! Todos os alunos ativos possuem agendamentos futuros.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        @foreach (var patient in patientsWithoutAppointment)
+                        {
+                            <div class="p-3 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <div class="w-7 h-7 rounded-full bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center shrink-0">
+                                        @(string.IsNullOrEmpty(patient.FullName) ? "?" : patient.FullName.Substring(0, 1).ToUpper())
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="font-semibold text-gray-900 text-xs truncate">@patient.FullName</p>
+                                        <p class="text-[10px] text-slate-400 truncate">@(string.IsNullOrEmpty(patient.Phone) ? "Sem telefone" : patient.Phone)</p>
+                                    </div>
+                                </div>
+                                <button @onclick="() => SendReengagementMessage(patient)"
+                                        class="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[10px] font-bold transition-colors flex items-center gap-1 cursor-pointer shrink-0"
+                                        title="Chamar no WhatsApp para marcar sessão">
+                                    <span>📲 Convidar</span>
+                                </button>
+                            </div>
+                        }
+                    }
+                </div>
+                @if (patientsWithoutAppointmentCount > 4)
+                {
+                    <div class="p-2.5 bg-slate-50 border-t border-slate-100 text-center">
+                        <button @onclick='() => NavManager.NavigateTo("/patients?filter=no_appointment")'
+                                class="text-xs font-bold text-amber-700 hover:text-amber-800 cursor-pointer">
+                            Ver todos os @patientsWithoutAppointmentCount alunos ➔
+                        </button>
+                    </div>
+                }
+            </div>
+
+            <!-- 6. Aniversariantes da Semana -->
+            <div class="bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden">
+                <div class="p-4 border-b border-pink-100 bg-pink-50/70 flex justify-between items-center cursor-pointer hover:bg-pink-100/70 transition-colors"
+                     @onclick="OpenBirthdaysModal"
+                     title="Ver aniversariantes do mês">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-7 h-7 rounded-lg bg-pink-100 text-pink-600 flex items-center justify-center">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 15.546c-.523 0-1.046.151-1.5.454a2.704 2.704 0 01-3 0 2.703 2.703 0 00-3 0 2.704 2.704 0 01-3 0 2.703 2.703 0 00-3 0 2.704 2.704 0 01-3 0 2.701 2.701 0 00-1.5-.454M9 6v2m3-2v2m3-2v2M9 3h.01M12 3h.01M15 3h.01M21 21v-7a2 2 0 00-2-2H5a2 2 0 00-2 2v7h18zm-3-9V9a2 2 0 00-2-2H8a2 2 0 00-2 2v3h12z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-gray-900 text-sm">Aniversariantes da Semana</h3>
+                            <p class="text-[10px] text-gray-500">Parabenize seus alunos</p>
+                        </div>
+                    </div>
+                    <span class="bg-pink-100 text-pink-800 text-xs font-bold px-2 py-0.5 rounded-full border border-pink-200">
+                        @birthdayPatientsWeek.Count
+                    </span>
+                </div>
+
+                <div class="divide-y divide-slate-100 max-h-[300px] overflow-y-auto">
+                    @if (!birthdayPatientsWeek.Any())
+                    {
+                        <div class="p-6 text-center">
+                            <p class="text-gray-400 text-xs italic">Nenhum aniversariante nesta semana.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        @foreach (var patient in birthdayPatientsWeek.OrderBy(p => p.BirthDate?.Month).ThenBy(p => p.BirthDate?.Day))
+                        {
+                            <div class="p-3 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <div class="w-7 h-7 rounded-full bg-pink-100 text-pink-600 font-bold text-xs flex items-center justify-center shrink-0">
+                                        @(string.IsNullOrEmpty(patient.FullName) ? "?" : patient.FullName.Substring(0, 1).ToUpper())
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="font-semibold text-gray-900 text-xs truncate">@patient.FullName</p>
+                                        <p class="text-[10px] text-gray-400">
+                                            @if (patient.BirthDate?.Day == DateTime.Today.Day && patient.BirthDate?.Month == DateTime.Today.Month)
+                                            {
+                                                <span class="text-pink-600 font-black">Hoje! 🎉</span>
+                                            }
+                                            else
+                                            {
+                                                <span>@patient.BirthDate?.ToString("dd/MM")</span>
+                                            }
+                                        </p>
+                                    </div>
+                                </div>
+                                <button @onclick="() => SendBirthdayMessage(patient)"
+                                        class="p-1.5 bg-green-50 text-green-700 hover:bg-green-100 rounded-lg transition-colors border border-green-200 cursor-pointer shrink-0"
+                                        title="Enviar mensagem no WhatsApp">
+                                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                                        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
+                                    </svg>
+                                </button>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Agendamentos Cancelados (TH2-16: Abas Fixas Lista + Mês a Mês + Anual) -->
+<Modal IsOpen="isCanceledModalOpen" OnClose="() => isCanceledModalOpen = false" Title="Agendamentos Cancelados" Size="large">
+    <ChildContent>
+        <div class="space-y-4">
+            <div class="sticky top-0 z-10 flex items-center gap-1.5 bg-white/95 backdrop-blur-sm pb-2 border-b border-gray-100">
+                <button type="button" @onclick='() => canceledModalTab = "list"'
+                        class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer @(canceledModalTab == "list" ? "bg-red-600 text-white shadow-xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")">
+                    📋 Lista do Mês
+                </button>
+                <button type="button" @onclick='() => SwitchCanceledTabAsync("monthly")'
+                        class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer @(canceledModalTab == "monthly" ? "bg-red-600 text-white shadow-xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")">
+                    📊 Mês a Mês (12m)
+                </button>
+                <button type="button" @onclick='() => SwitchCanceledTabAsync("annual")'
+                        class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer @(canceledModalTab == "annual" ? "bg-red-600 text-white shadow-xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")">
+                    📈 Anual (5 anos)
+                </button>
+            </div>
+
+            @if (canceledModalTab == "monthly" || canceledModalTab == "annual")
+            {
+                var series = canceledModalTab == "monthly" ? dashboardCharts?.MonthlySeries : dashboardCharts?.AnnualSeries;
+                if (loadingCharts)
+                {
+                    <div class="flex justify-center py-10"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-red-600"></div></div>
+                }
+                else if (series == null || !series.Any())
+                {
+                    <p class="text-sm text-gray-500 text-center py-8">Sem dados históricos para exibir o gráfico.</p>
+                }
+                else
+                {
+                    var maxVal = Math.Max(1, series.Max(s => s.CanceledCount));
+                    <div class="p-4 bg-red-50/40 rounded-xl border border-red-100 space-y-3">
+                        <div class="flex items-center justify-between text-xs font-bold text-red-900">
+                            <span>Cancelamentos @(canceledModalTab == "monthly" ? "nos últimos 12 meses" : "por ano")</span>
+                            <span>Total no período: @series.Sum(s => s.CanceledCount)</span>
+                        </div>
+                        <div class="grid @(canceledModalTab == "monthly" ? "grid-cols-6 sm:grid-cols-12" : "grid-cols-5") gap-2 items-end h-44 pt-4">
+                            @foreach (var pt in series)
+                            {
+                                var hPct = pt.CanceledCount == 0 ? 6 : Math.Clamp((int)Math.Round((double)pt.CanceledCount / maxVal * 100), 12, 100);
+                                <div class="flex flex-col items-center justify-end h-full gap-1">
+                                    <span class="text-[10px] font-extrabold text-red-700 sf-tabular">@pt.CanceledCount</span>
+                                    <div class="w-full max-w-[30px] rounded-t-md bg-gradient-to-t from-red-600 to-rose-400 transition-all"
+                                         style="height: @hPct%"></div>
+                                    <span class="text-[9px] font-semibold text-slate-500 truncate max-w-full">@pt.Label</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+            else
+            {
+            <!-- Filter -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-red-50 p-4 rounded-xl border border-red-100">
+                <div class="flex items-center gap-2">
+                    <label class="text-sm font-bold text-red-900">Filtrar por Mês:</label>
+                    <input type="month" value="@canceledMonthString" @onchange="OnCanceledMonthChanged" class="rounded-lg border-red-300 focus:ring-red-500 focus:border-red-500 text-sm shadow-sm" />
+                </div>
+                <span class="bg-red-100 text-red-800 text-xs font-bold px-3 py-1 rounded-full border border-red-200">
+                    Total: @canceledAppointmentsFiltered.Count cancelados
+                </span>
+            </div>
+
+            @if (loadingCanceled)
+            {
+                <div class="flex justify-center py-8">
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-red-600"></div>
+                </div>
+            }
+            else if (!canceledAppointmentsFiltered.Any())
+            {
+                <div class="py-12 text-center bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                    <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <p class="mt-4 text-sm text-gray-500 italic">Nenhum agendamento cancelado para este mês.</p>
+                </div>
+            }
+            else
+            {
+                <div class="overflow-x-auto rounded-xl border border-gray-200">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm text-left">
+                        <thead class="bg-gray-50 text-gray-700 font-bold uppercase text-xs">
+                            <tr>
+                                <th class="px-6 py-3">Data/Hora</th>
+                                <th class="px-6 py-3">@SettingsService.GetPatientLabel()</th>
+                                <th class="px-6 py-3">Profissional</th>
+                                <th class="px-6 py-3">Observações</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 bg-white text-gray-900">
+                            @foreach (var appt in canceledAppointmentsFiltered.OrderBy(a => a.Start))
+                            {
+                                <tr class="hover:bg-gray-50 transition-colors">
+                                    <td class="px-6 py-4 whitespace-nowrap font-medium">
+                                        <div>@appt.Start.ToString("dd/MM/yyyy")</div>
+                                        <div class="text-xs text-gray-500 font-bold">@appt.Start.ToString("HH:mm") às @appt.End.ToString("HH:mm")</div>
+                                    </td>
+                                    <td class="px-6 py-4 font-semibold">@appt.PatientName</td>
+                                    <td class="px-6 py-4 text-gray-600">@(string.IsNullOrEmpty(appt.ProfessionalName) ? "Não definido" : appt.ProfessionalName)</td>
+                                    <td class="px-6 py-4 text-xs text-gray-500 max-w-xs truncate" title="@appt.Notes">@appt.Notes</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        <Button Variant="ghost" OnClick="() => isCanceledModalOpen = false">Fechar</Button>
+    </Footer>
+</Modal>
+
+<!-- Modal: Atendimentos do Mês (TH2-16: Abas Fixas Lista + Mês a Mês + Anual) -->
+<Modal IsOpen="isAppointmentsModalOpen" OnClose="() => isAppointmentsModalOpen = false" Title="Atendimentos do Mês" Size="large">
+    <ChildContent>
+        <div class="space-y-4">
+            <div class="sticky top-0 z-10 flex items-center gap-1.5 bg-white/95 backdrop-blur-sm pb-2 border-b border-gray-100">
+                <button type="button" @onclick='() => appointmentsModalTab = "list"'
+                        class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer @(appointmentsModalTab == "list" ? "bg-indigo-600 text-white shadow-xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")">
+                    📋 Lista do Mês
+                </button>
+                <button type="button" @onclick='() => SwitchAppointmentsTabAsync("monthly")'
+                        class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer @(appointmentsModalTab == "monthly" ? "bg-indigo-600 text-white shadow-xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")">
+                    📊 Mês a Mês (12m)
+                </button>
+                <button type="button" @onclick='() => SwitchAppointmentsTabAsync("annual")'
+                        class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer @(appointmentsModalTab == "annual" ? "bg-indigo-600 text-white shadow-xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")">
+                    📈 Anual (5 anos)
+                </button>
+            </div>
+
+            @if (appointmentsModalTab == "monthly" || appointmentsModalTab == "annual")
+            {
+                var series = appointmentsModalTab == "monthly" ? dashboardCharts?.MonthlySeries : dashboardCharts?.AnnualSeries;
+                if (loadingCharts)
+                {
+                    <div class="flex justify-center py-10"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div></div>
+                }
+                else if (series == null || !series.Any())
+                {
+                    <p class="text-sm text-gray-500 text-center py-8">Sem dados históricos para exibir o gráfico.</p>
+                }
+                else
+                {
+                    var maxVal = Math.Max(1, series.Max(s => s.AppointmentsCount));
+                    <div class="p-4 bg-indigo-50/40 rounded-xl border border-indigo-100 space-y-3">
+                        <div class="flex items-center justify-between text-xs font-bold text-indigo-900">
+                            <span>Atendimentos @(appointmentsModalTab == "monthly" ? "nos últimos 12 meses" : "por ano")</span>
+                            <span>Total no período: @series.Sum(s => s.AppointmentsCount)</span>
+                        </div>
+                        <div class="grid @(appointmentsModalTab == "monthly" ? "grid-cols-6 sm:grid-cols-12" : "grid-cols-5") gap-2 items-end h-44 pt-4">
+                            @foreach (var pt in series)
+                            {
+                                var hPct = pt.AppointmentsCount == 0 ? 6 : Math.Clamp((int)Math.Round((double)pt.AppointmentsCount / maxVal * 100), 12, 100);
+                                <div class="flex flex-col items-center justify-end h-full gap-1">
+                                    <span class="text-[10px] font-extrabold text-indigo-700 sf-tabular">@pt.AppointmentsCount</span>
+                                    <div class="w-full max-w-[30px] rounded-t-md bg-gradient-to-t from-indigo-600 to-blue-400 transition-all"
+                                         style="height: @hPct%"></div>
+                                    <span class="text-[9px] font-semibold text-slate-500 truncate max-w-full">@pt.Label</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+            else
+            {
+            <!-- Filter -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-indigo-50 p-4 rounded-xl border border-indigo-100">
+                <div class="flex items-center gap-2">
+                    <label class="text-sm font-bold text-indigo-900">Filtrar por Mês:</label>
+                    <input type="month" value="@appointmentsMonthString" @onchange="OnAppointmentsMonthChanged" class="rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500 text-sm shadow-sm" />
+                </div>
+                <span class="bg-indigo-100 text-indigo-800 text-xs font-bold px-3 py-1 rounded-full border border-indigo-200">
+                    Total: @appointmentsFiltered.Count agendamentos
+                </span>
+            </div>
+
+            @if (loadingAppointments)
+            {
+                <div class="flex justify-center py-8">
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+                </div>
+            }
+            else if (!appointmentsFiltered.Any())
+            {
+                <div class="py-12 text-center bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                    <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <p class="mt-4 text-sm text-gray-500 italic">Nenhum agendamento encontrado para este mês.</p>
+                </div>
+            }
+            else
+            {
+                <div class="overflow-x-auto rounded-xl border border-gray-200">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm text-left">
+                        <thead class="bg-gray-50 text-gray-700 font-bold uppercase text-xs">
+                            <tr>
+                                <th class="px-6 py-3">Data/Hora</th>
+                                <th class="px-6 py-3">@SettingsService.GetPatientLabel()</th>
+                                <th class="px-6 py-3">Profissional</th>
+                                <th class="px-6 py-3">Status</th>
+                                <th class="px-6 py-3">Observações</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 bg-white text-gray-900">
+                            @foreach (var appt in appointmentsFiltered.OrderBy(a => a.Start))
+                            {
+                                <tr class="hover:bg-gray-50 transition-colors">
+                                    <td class="px-6 py-4 whitespace-nowrap font-medium">
+                                        <div>@appt.Start.ToString("dd/MM/yyyy")</div>
+                                        <div class="text-xs text-gray-500 font-bold">@appt.Start.ToString("HH:mm") às @appt.End.ToString("HH:mm")</div>
+                                    </td>
+                                    <td class="px-6 py-4 font-semibold">@appt.PatientName</td>
+                                    <td class="px-6 py-4 text-gray-600">@(string.IsNullOrEmpty(appt.ProfessionalName) ? "Não definido" : appt.ProfessionalName)</td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <span class="@GetStatusClass(appt.Status) text-[10px] font-bold px-2 py-1 rounded border">
+                                            @GetStatusLabel(appt.Status)
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 text-xs text-gray-500 max-w-xs truncate" title="@appt.Notes">@appt.Notes</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        <Button Variant="ghost" OnClick="() => isAppointmentsModalOpen = false">Fechar</Button>
+    </Footer>
+</Modal>
+
+<!-- Modal: Aniversariantes do Mês -->
+<Modal IsOpen="isBirthdaysModalOpen" OnClose="() => isBirthdaysModalOpen = false" Title="Aniversariantes do Mês" Size="large">
+    <ChildContent>
+        <div class="space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-pink-50 p-4 rounded-xl border border-pink-100">
+                <div class="flex items-center gap-2">
+                    <svg class="w-5 h-5 text-pink-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 15.546c-.523 0-1.046.151-1.5.454a2.704 2.704 0 01-3 0 2.703 2.703 0 00-3 0 2.704 2.704 0 01-3 0 2.703 2.703 0 00-3 0 2.704 2.704 0 01-3 0 2.701 2.701 0 00-1.5-.454M9 6v2m3-2v2m3-2v2M9 3h.01M12 3h.01M15 3h.01M21 21v-7a2 2 0 00-2-2H5a2 2 0 00-2 2v7h18zm-3-9V9a2 2 0 00-2-2H8a2 2 0 00-2 2v3h12z" />
+                    </svg>
+                    <label class="text-sm font-bold text-pink-900">Aniversariantes de @DateTime.Today.ToString("MMMM")</label>
+                </div>
+                <span class="bg-pink-100 text-pink-800 text-xs font-bold px-3 py-1 rounded-full border border-pink-200">
+                    Total: @birthdayPatientsMonth.Count
+                </span>
+            </div>
+
+            @if (!birthdayPatientsMonth.Any())
+            {
+                <div class="py-12 text-center bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                    <p class="text-sm text-gray-500 italic">Nenhum aniversariante neste mês.</p>
+                </div>
+            }
+            else
+            {
+                <div class="overflow-x-auto rounded-xl border border-gray-200">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm text-left">
+                        <thead class="bg-gray-50 text-gray-700 font-bold uppercase text-xs">
+                            <tr>
+                                <th class="px-6 py-3">Dia</th>
+                                <th class="px-6 py-3">Paciente</th>
+                                <th class="px-6 py-3">Idade</th>
+                                <th class="px-6 py-3 text-right">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 bg-white text-gray-900">
+                            @foreach (var patient in birthdayPatientsMonth.OrderBy(p => p.BirthDate?.Day))
+                            {
+                                <tr class="hover:bg-pink-50/30 transition-colors cursor-pointer" @onclick='() => { isBirthdaysModalOpen = false; NavManager.NavigateTo($"/patients/{patient.Id}"); }'>
+                                    <td class="px-6 py-4 whitespace-nowrap font-medium">
+                                        <div class="flex items-center gap-2">
+                                            @patient.BirthDate?.ToString("dd/MM")
+                                            @if (patient.BirthDate?.Day == DateTime.Today.Day)
+                                            {
+                                                <span class="bg-pink-100 text-pink-800 text-[10px] font-bold px-2 py-0.5 rounded-full">HOJE</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="px-6 py-4 font-semibold">@patient.FullName</td>
+                                    <td class="px-6 py-4 text-gray-600">
+                                        @(patient.BirthDate.HasValue ? (DateTime.Today.Year - patient.BirthDate.Value.Year - (DateTime.Today.DayOfYear < patient.BirthDate.Value.DayOfYear ? 1 : 0)) + " anos" : "-")
+                                    </td>
+                                    <td class="px-6 py-4 text-right">
+                                        <button @onclick="() => SendBirthdayMessage(patient)" @onclick:stopPropagation="true"
+                                                class="p-2 bg-green-100 text-green-700 hover:bg-green-200 rounded-lg transition-colors border border-green-200 inline-flex items-center gap-1 group"
+                                                title="Enviar mensagem">
+                                            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                                                <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
+                                            </svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        <Button Variant="ghost" OnClick="() => isBirthdaysModalOpen = false">Fechar</Button>
+    </Footer>
+</Modal>
+
+<!-- Modais In-Place de Ações Rápidas no Dashboard -->
+<PetFlow.Blazor.Pages.Appointments.AppointmentDialog
+    IsOpen="isAppointmentDialogOpen"
+    IsOpenChanged="@((val) => isAppointmentDialogOpen = val)"
+    Model="appointmentModel"
+    Patients="allPatients"
+    IsEdit="false"
+    OnCreate="OnAppointmentCreated"
+    OnClose="@(() => isAppointmentDialogOpen = false)" />
+
+<PetFlow.Blazor.Pages.Patients.PatientDialog
+    IsOpen="isPatientDialogOpen"
+    IsOpenChanged="@((val) => isPatientDialogOpen = val)"
+    Model="newPatientModel"
+    IsEdit="false"
+    OnSave="OnPatientSaved"
+    OnClose="@(() => isPatientDialogOpen = false)" />
+
+@code {
+    // Weekly Occupancy
+    public class DayOccupancy
+    {
+        public string DayName { get; set; } = "";
+        public string ShortDate { get; set; } = "";
+        public DateTime Date { get; set; }
+        public int Count { get; set; }
+        public int CompletedCount { get; set; }
+        public bool IsToday { get; set; }
+    }
+    private List<DayOccupancy> weekOccupancy = new();
+    private int totalWeekAppointments = 0;
+    private int selectedChronoSlot = Math.Clamp((DateTime.Now.Hour - 7) * 2 + (DateTime.Now.Minute >= 30 ? 1 : 0), 0, 26);
+
+    // Modais Rápidos In-Place no Dashboard
+    private bool isAppointmentDialogOpen = false;
+    private bool isPatientDialogOpen = false;
+    private CreateAppointmentDto appointmentModel = new();
+    private CreatePatientDto newPatientModel = new();
+    private List<PatientDto> allPatients = new();
+
+    private async Task OpenQuickAppointment()
+    {
+        if (allPatients.Count == 0)
+        {
+            try { allPatients = await PatientService.GetAllAsync(); } catch { }
+        }
+        var nextHour = DateTime.Today.AddHours(Math.Max(7, DateTime.Now.Hour + 1));
+        appointmentModel = new CreateAppointmentDto
+        {
+            Start = nextHour,
+            End = nextHour.AddMinutes(60)
+        };
+        isAppointmentDialogOpen = true;
+    }
+
+    private void OpenQuickPatient()
+    {
+        newPatientModel = new CreatePatientDto();
+        isPatientDialogOpen = true;
+    }
+
+    private async Task OnAppointmentCreated(PetFlow.Blazor.Models.AppointmentForm form)
+    {
+        isAppointmentDialogOpen = false;
+        await LoadStats();
+        Snackbar.Add("Agendamento criado com sucesso!", Severity.Success);
+    }
+
+    private async Task OnPatientSaved(CreatePatientDto dto)
+    {
+        try
+        {
+            await PatientService.CreateAsync(dto);
+            isPatientDialogOpen = false;
+            allPatients = await PatientService.GetAllAsync();
+            await LoadStats();
+            Snackbar.Add($"{SettingsService.GetPatientLabel()} cadastrado com sucesso!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao cadastrar: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task OpenSecretariaAsync()
+    {
+        try
+        {
+            var isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth < 768");
+            if (isMobile)
+            {
+                NavManager.NavigateTo("/secretaria");
+                return;
+            }
+            await JS.InvokeVoidAsync("copilotMedia.triggerToggle");
+        }
+        catch
+        {
+            NavManager.NavigateTo("/secretaria");
+        }
+    }
+
+    // Reengagement Radar (APT-05)
+    private List<PatientDto> patientsWithoutAppointment = new();
+    private int patientsWithoutAppointmentCount = 0;
+
+    // Today filter
+    private string todayFilter = "all"; // all, pending, completed
+    private IEnumerable<AppointmentDto> FilteredTodayAppointments => todayFilter switch
+    {
+        "completed" => todayAppointments.Where(a => a.Status == AppointmentStatus.Completed),
+        "pending" => todayAppointments.Where(a => a.Status != AppointmentStatus.Completed && a.Status != AppointmentStatus.Canceled),
+        _ => todayAppointments
+    };
+
+    private List<AppointmentDto> tomorrowAppointments = new();
+    private List<AppointmentDto> todayAppointments = new();
+    private List<PatientDto> birthdayPatientsWeek = new();
+    private List<PatientDto> birthdayPatientsMonth = new();
+    private int appointmentsTodayCount = 0;
+    private int todayCompletedCount = 0;
+    private int activePatientsCount = 0;
+    private int totalPatientsCount = 0;
+    private int appointmentsCurrentMonthCount = 0;
+    private int appointmentsCanceledCurrentMonthCount = 0;
+    private int appointmentsLastMonthCount = 0;
+    private int pendingPaymentsCount = 0;
+    private int overduePaymentsCount = 0;
+    private decimal monthlyRevenuePaid = 0;
+    private decimal monthlyRevenuePending = 0;
+
+    // Modals State
+    private bool isCanceledModalOpen = false;
+    private string canceledMonthString = DateTime.Today.ToString("yyyy-MM");
+    private List<AppointmentDto> canceledAppointmentsFiltered = new();
+    private bool loadingCanceled = false;
+
+    private bool isBirthdaysModalOpen = false;
+
+    private void OpenBirthdaysModal()
+    {
+        isBirthdaysModalOpen = true;
+    }
+
+    private bool isAppointmentsModalOpen = false;
+    private string appointmentsMonthString = DateTime.Today.ToString("yyyy-MM");
+    private List<AppointmentDto> appointmentsFiltered = new();
+    private bool loadingAppointments = false;
+
+    private async Task<List<AppointmentDto>> GetAppointmentsForMonth(DateTime month)
+    {
+        var firstDay = new DateTime(month.Year, month.Month, 1);
+        var lastDay = firstDay.AddMonths(1).AddDays(-1);
+        return await AppointmentService.GetByDateRangeAsync(firstDay, lastDay.AddDays(1));
+    }
+
+    private async Task OpenCanceledModal()
+    {
+        isCanceledModalOpen = true;
+        await LoadCanceledAppointments();
+    }
+
+    private async Task LoadCanceledAppointments()
+    {
+        loadingCanceled = true;
+        try
+        {
+            if (DateTime.TryParse(canceledMonthString + "-01", out var selectedMonth))
+            {
+                var appts = await GetAppointmentsForMonth(selectedMonth);
+                canceledAppointmentsFiltered = appts.Where(a => a.Status == AppointmentStatus.Canceled).ToList();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+        finally
+        {
+            loadingCanceled = false;
+        }
+    }
+
+    private async Task OnCanceledMonthChanged(ChangeEventArgs e)
+    {
+        canceledMonthString = e.Value?.ToString() ?? DateTime.Today.ToString("yyyy-MM");
+        await LoadCanceledAppointments();
+    }
+
+    private async Task OpenAppointmentsModal()
+    {
+        isAppointmentsModalOpen = true;
+        await LoadAppointmentsFiltered();
+    }
+
+    private async Task LoadAppointmentsFiltered()
+    {
+        loadingAppointments = true;
+        try
+        {
+            if (DateTime.TryParse(appointmentsMonthString + "-01", out var selectedMonth))
+            {
+                var appts = await GetAppointmentsForMonth(selectedMonth);
+                appointmentsFiltered = appts;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+        finally
+        {
+            loadingAppointments = false;
+        }
+    }
+
+    private async Task OnAppointmentsMonthChanged(ChangeEventArgs e)
+    {
+        appointmentsMonthString = e.Value?.ToString() ?? DateTime.Today.ToString("yyyy-MM");
+        await LoadAppointmentsFiltered();
+    }
+
+    // TH2-14 / TH2-15 / TH2-16 / TH2-17: Filtro por Profissional, RBAC, Privacidade, Colapsáveis, Chrono Auto-Retorno e Gráficos
+    private List<TeamMemberDto> dashboardProfessionals = new();
+    private string selectedProfessionalId = "";
+    private string currentUserName = "";
+    private bool isRestrictedToOwnPatients = false;
+    private bool canViewFinance = true;
+    private bool showRevenueValues = true;
+    private bool showRevenueChart = true;
+    private bool showIndicatorsSection = true;
+    private bool showWeeklyOccupancy = true;
+
+    private string canceledModalTab = "list";
+    private string appointmentsModalTab = "list";
+    private DashboardChartsDto? dashboardCharts;
+    private bool loadingCharts = false;
+    private System.Threading.Timer? chronoReturnTimer;
+
+    private static int GetCurrentTimeChronoSlot() =>
+        Math.Clamp((DateTime.Now.Hour - 7) * 2 + (DateTime.Now.Minute >= 30 ? 1 : 0), 0, 26);
+
+    private void SetChronoSlot(int idx)
+    {
+        selectedChronoSlot = Math.Clamp(idx, 0, 26);
+        ScheduleChronoAutoReturn();
+    }
+
+    private void OnChronoRangeInput(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var idx))
+        {
+            SetChronoSlot(idx);
+        }
+    }
+
+    private void ScheduleChronoAutoReturn()
+    {
+        chronoReturnTimer?.Dispose();
+        chronoReturnTimer = new System.Threading.Timer(_ =>
+        {
+            var nowSlot = GetCurrentTimeChronoSlot();
+            if (selectedChronoSlot != nowSlot)
+            {
+                selectedChronoSlot = nowSlot;
+                _ = InvokeAsync(StateHasChanged);
+            }
+        }, null, 5000, System.Threading.Timeout.Infinite);
+    }
+
+    private void ToggleRevenuePrivacy()
+    {
+        showRevenueValues = !showRevenueValues;
+    }
+
+    private async Task OnProfessionalFilterChanged(ChangeEventArgs e)
+    {
+        if (isRestrictedToOwnPatients) return;
+        selectedProfessionalId = e.Value?.ToString() ?? "";
+        dashboardCharts = null; // recarrega gráficos com o novo filtro quando aberto
+        await LoadStats();
+    }
+
+    private async Task EnsureChartsLoadedAsync()
+    {
+        if (dashboardCharts != null || loadingCharts) return;
+        loadingCharts = true;
+        try
+        {
+            dashboardCharts = await DashboardService.GetChartsAsync(string.IsNullOrWhiteSpace(selectedProfessionalId) ? null : selectedProfessionalId);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Dashboard Charts] {ex.Message}");
+        }
+        finally
+        {
+            loadingCharts = false;
+        }
+    }
+
+    private async Task SwitchCanceledTabAsync(string tab)
+    {
+        canceledModalTab = tab;
+        if (tab != "list") await EnsureChartsLoadedAsync();
+    }
+
+    private async Task SwitchAppointmentsTabAsync(string tab)
+    {
+        appointmentsModalTab = tab;
+        if (tab != "list") await EnsureChartsLoadedAsync();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+            var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "";
+            currentUserName = user.Identity?.Name ?? "Profissional";
+            canViewFinance = StudioModules.HasAccess(user, StudioModules.Finance);
+
+            var isAdminOrSecretary = user.IsInRole("Admin") || user.IsInRole("SuperAdmin") || user.IsInRole("Secretary");
+            var isProfessional = user.IsInRole("Professional") && !isAdminOrSecretary;
+            isRestrictedToOwnPatients = string.Equals(user.FindFirst("restrict_own_patients")?.Value, "true", StringComparison.OrdinalIgnoreCase) && !isAdminOrSecretary;
+
+            // P1 / TH2-14: Admin e Secretária abrem em Geral; Profissional abre já filtrado em si mesmo
+            if (isProfessional || isRestrictedToOwnPatients)
+            {
+                selectedProfessionalId = userId;
+            }
+
+            if (!isRestrictedToOwnPatients)
+            {
+                try
+                {
+                    var team = await AuthService.GetTeam();
+                    dashboardProfessionals = team
+                        .Where(m => m.Roles.Any(r => r.Equals("Admin", StringComparison.OrdinalIgnoreCase) || r.Equals("Professional", StringComparison.OrdinalIgnoreCase)))
+                        .OrderBy(m => m.FullName)
+                        .ToList();
+                }
+                catch { }
+            }
+
+            // TH2-17: No mobile/PWA inicia com cards secundários mais enxutos para priorizar a agenda
+            try
+            {
+                var isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth < 768");
+                if (isMobile)
+                {
+                    showRevenueChart = false;
+                    showWeeklyOccupancy = false;
+                }
+            }
+            catch { }
+        }
+        catch { }
+
+        await LoadStats();
+    }
+
+    public void Dispose()
+    {
+        chronoReturnTimer?.Dispose();
+    }
+
+    private async Task LoadStats()
+    {
+        try
+        {
+            var summary = await DashboardService.GetSummaryAsync(string.IsNullOrWhiteSpace(selectedProfessionalId) ? null : selectedProfessionalId);
+            if (summary != null)
+            {
+                todayAppointments = summary.TodayAppointments ?? new();
+                appointmentsTodayCount = summary.AppointmentsTodayCount;
+                todayCompletedCount = summary.TodayCompletedCount;
+
+                totalPatientsCount = summary.TotalPatientsCount;
+                activePatientsCount = summary.ActivePatientsCount;
+
+                birthdayPatientsWeek = summary.BirthdayPatientsWeek ?? new();
+                birthdayPatientsMonth = summary.BirthdayPatientsMonth ?? new();
+
+                patientsWithoutAppointment = summary.PatientsWithoutAppointment ?? new();
+                patientsWithoutAppointmentCount = summary.PatientsWithoutAppointmentCount;
+
+                totalWeekAppointments = summary.TotalWeekAppointments;
+                weekOccupancy = summary.WeekOccupancy?.Select(w => new DayOccupancy
+                {
+                    DayName = w.DayName,
+                    ShortDate = w.ShortDate,
+                    Date = w.Date,
+                    Count = w.Count,
+                    CompletedCount = w.CompletedCount,
+                    IsToday = w.IsToday
+                }).ToList() ?? new();
+
+                appointmentsCurrentMonthCount = summary.AppointmentsCurrentMonthCount;
+                appointmentsCanceledCurrentMonthCount = summary.AppointmentsCanceledCurrentMonthCount;
+                appointmentsLastMonthCount = summary.AppointmentsLastMonthCount;
+
+                pendingPaymentsCount = summary.PendingPaymentsCount;
+                overduePaymentsCount = summary.OverduePaymentsCount;
+                monthlyRevenuePaid = summary.MonthlyRevenuePaid;
+                monthlyRevenuePending = summary.MonthlyRevenuePending;
+
+                tomorrowAppointments = summary.TomorrowAppointments ?? new();
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Dashboard] Falha ao obter resumo consolidado: {ex.Message}. Utilizando fallback individual.");
+        }
+
+        await LoadStatsFallback();
+        await LoadTomorrowAppointments();
+    }
+
+    private async Task LoadStatsFallback()
+    {
+        try
+        {
+            var today = DateTime.Today;
+            todayAppointments = await AppointmentService.GetByDateRangeAsync(today, today.AddDays(1));
+            appointmentsTodayCount = todayAppointments.Count;
+            todayCompletedCount = todayAppointments.Count(a => a.Status == AppointmentStatus.Completed);
+
+            var allPatients = await PatientService.GetAllAsync();
+            totalPatientsCount = allPatients.Count;
+            activePatientsCount = allPatients.Count(p => p.Active);
+            
+            var currentDayOfWeek = (int)today.DayOfWeek;
+            var startOfWeek = today.AddDays(-currentDayOfWeek);
+            var endOfWeek = startOfWeek.AddDays(6);
+
+            birthdayPatientsWeek = allPatients.Where(p => 
+            {
+                if (!p.BirthDate.HasValue) return false;
+                int month = p.BirthDate.Value.Month;
+                int day = p.BirthDate.Value.Day;
+                if (month == 2 && day == 29 && !DateTime.IsLeapYear(today.Year)) day = 28;
+                DateTime bdayThisYear = new DateTime(today.Year, month, day);
+                
+                if (startOfWeek.Year != endOfWeek.Year)
+                {
+                    if (month == 12) bdayThisYear = new DateTime(startOfWeek.Year, month, day);
+                    else bdayThisYear = new DateTime(endOfWeek.Year, month, day);
+                }
+                return bdayThisYear >= startOfWeek && bdayThisYear <= endOfWeek;
+            }).ToList();
+
+            birthdayPatientsMonth = allPatients.Where(p => 
+                p.BirthDate.HasValue && p.BirthDate.Value.Month == today.Month
+            ).ToList();
+
+            // Radar de Reengajamento: Alunos ativos sem agendamento futuro
+            var withoutAppt = allPatients.Where(p => p.Active && !p.NextAppointment.HasValue).ToList();
+            patientsWithoutAppointmentCount = withoutAppt.Count;
+            patientsWithoutAppointment = withoutAppt.Take(4).ToList();
+
+            // Ocupação Semanal (Segunda a Sábado da semana atual)
+            var monday = today.AddDays(today.DayOfWeek == DayOfWeek.Sunday ? -6 : 1 - (int)today.DayOfWeek);
+            var sunday = monday.AddDays(6);
+            var weekAppts = await AppointmentService.GetByDateRangeAsync(monday, sunday.AddDays(1));
+            var validWeekAppts = weekAppts.Where(a => a.Status != AppointmentStatus.Canceled).ToList();
+            totalWeekAppointments = validWeekAppts.Count;
+
+            weekOccupancy = Enumerable.Range(0, 6).Select(offset =>
+            {
+                var d = monday.AddDays(offset);
+                var dayAppts = validWeekAppts.Where(a => a.Start.Date == d.Date).ToList();
+                return new DayOccupancy
+                {
+                    DayName = d.ToString("ddd", new System.Globalization.CultureInfo("pt-BR")).ToUpper().TrimEnd('.'),
+                    ShortDate = d.ToString("dd/MM"),
+                    Date = d,
+                    Count = dayAppts.Count,
+                    CompletedCount = dayAppts.Count(a => a.Status == AppointmentStatus.Completed),
+                    IsToday = d.Date == today
+                };
+            }).ToList();
+
+            // Atendimentos Mês Atual
+            var firstDayCurrentMonth = new DateTime(today.Year, today.Month, 1);
+            var lastDayCurrentMonth = firstDayCurrentMonth.AddMonths(1).AddDays(-1);
+            var currentMonthAppts = await AppointmentService.GetByDateRangeAsync(firstDayCurrentMonth, lastDayCurrentMonth.AddDays(1));
+            appointmentsCurrentMonthCount = currentMonthAppts.Count;
+            appointmentsCanceledCurrentMonthCount = currentMonthAppts.Count(a => a.Status == AppointmentStatus.Canceled);
+
+            // Atendimentos Mês Anterior
+            var firstDayLastMonth = firstDayCurrentMonth.AddMonths(-1);
+            var lastDayLastMonth = firstDayCurrentMonth.AddDays(-1);
+            var lastMonthAppts = await AppointmentService.GetByDateRangeAsync(firstDayLastMonth, lastDayLastMonth.AddDays(1));
+            appointmentsLastMonthCount = lastMonthAppts.Count;
+
+            // Mensalidades
+            var pendingPayments = await PaymentService.GetPendingPaymentsAsync();
+            pendingPaymentsCount = pendingPayments.Count(p => p.Status == "Pending");
+            overduePaymentsCount = pendingPayments.Count(p => p.Status == "Overdue");
+            
+            monthlyRevenuePaid = pendingPayments.Where(p => p.Status == "Paid").Sum(p => p.Amount);
+            monthlyRevenuePending = pendingPayments.Where(p => p.Status != "Paid").Sum(p => p.Amount);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private string GetStatusClass(AppointmentStatus status) => status switch {
+        AppointmentStatus.Confirmed => "bg-emerald-100 text-emerald-700 border-emerald-200",
+        AppointmentStatus.AwaitingConfirmation => "bg-amber-100 text-amber-700 border-amber-200",
+        AppointmentStatus.Completed => "bg-green-100 text-green-800 border-green-200",
+        AppointmentStatus.Absent => "bg-rose-100 text-rose-800 border-rose-200",
+        AppointmentStatus.Incomplete => "bg-purple-100 text-purple-800 border-purple-200",
+        AppointmentStatus.Rescheduled => "bg-cyan-100 text-cyan-800 border-cyan-200",
+        AppointmentStatus.Canceled => "bg-slate-100 text-slate-600 border-slate-200",
+        _ => "bg-blue-100 text-blue-700 border-blue-200"
+    };
+
+    private string GetStatusLabel(AppointmentStatus status) => status switch {
+        AppointmentStatus.Confirmed => "Confirmado",
+        AppointmentStatus.AwaitingConfirmation => "Pendente",
+        AppointmentStatus.Completed => "Concluído",
+        AppointmentStatus.Absent => "Falta",
+        AppointmentStatus.Incomplete => "Não Concluído",
+        AppointmentStatus.Rescheduled => "Reagendado",
+        AppointmentStatus.Canceled => "Cancelado",
+        _ => "Agendado"
+    };
+
+    private async Task LoadTomorrowAppointments()
+    {
+        try
+        {
+            tomorrowAppointments = await AppointmentService.GetPendingConfirmationsAsync(DateTime.Today.AddDays(1));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private async Task SendWhatsApp(AppointmentDto appt)
+    {
+        // First mark as awaiting
+        await MarkAsAwaiting(appt);
+
+        // Then open WhatsApp
+        try
+        {
+            var phone = appt.PatientPhone;
+            if (string.IsNullOrEmpty(phone))
+            {
+                Snackbar.Add("Paciente sem telefone cadastrado.", Severity.Warning);
+                return;
+            }
+
+            var calLink = Shared.Utils.CalendarLinkGenerator.GenerateGoogleCalendarLink(
+                $"{SettingsService.GetAppointmentLabel()} - {SettingsService.AppTitle}",
+                appt.Start,
+                appt.End,
+                $"Profissional: {appt.ProfessionalName}\nNotas: {appt.Notes}",
+                SettingsService.AppTitle
+            );
+
+            var templates = await MessageService.GetAllAsync();
+            var template = templates.FirstOrDefault(t => t.Status == AppointmentStatus.AwaitingConfirmation);
+            var content = template?.Content ?? $"Olá {{NomePaciente}}! 😊\n\nGostaríamos de confirmar seu agendamento para amanhã ({{Data}} às {{Hora}}) com {{Profissional}} na {SettingsService.AppTitle}. ✨\n\nPodemos confirmar sua presença? ✅\n\nLocalização:\n\n{{GoogleMaps}} 📍";
+
+            content = content.Replace("{NomePaciente}", appt.PatientName);
+            content = content.Replace("{Data}", appt.Start.ToString("dd/MM/yyyy"));
+            content = content.Replace("{Hora}", appt.Start.ToString("HH:mm"));
+            content = content.Replace("{Clinica}", SettingsService.AppTitle);
+            content = content.Replace("{Profissional}", appt.ProfessionalName ?? "Equipe");
+            content = content.Replace("{GoogleMaps}", SettingsService.ClinicGoogleMapsUrl ?? "");
+            content = content.Replace("{LinkAgenda}", calLink);
+            
+            if (content.Contains("{LinkAnamnese}"))
+            {
+                var token = await AnamnesisService.GenerateTokenAsync(appt.PatientId);
+                var anamneseUrl = $"{NavManager.BaseUri}anamnese/preencher/{token}";
+                content = content.Replace("{LinkAnamnese}", anamneseUrl);
+            }
+
+            var cleanPhone = new string(phone.Where(char.IsDigit).ToArray());
+            if (!cleanPhone.StartsWith("55") && cleanPhone.Length >= 10) cleanPhone = "55" + cleanPhone;
+
+            await JS.InvokeVoidAsync("openWhatsApp", cleanPhone, content);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private async Task SendBirthdayMessage(PatientDto patient)
+    {
+        if (string.IsNullOrEmpty(patient.Phone)) return;
+
+        var phone = new string(patient.Phone.Where(char.IsDigit).ToArray());
+        if (phone.Length <= 11 && !phone.StartsWith("55")) phone = "55" + phone;
+
+        var message = $"Olá *{patient.FullName}*! 🎂\n\nNós do *{SettingsService.AppTitle}* passamos para te desejar um *Feliz Aniversário*! Que seu dia seja repleto de alegria, saúde e realizações. Parabéns! 🎉";
+
+        await JS.InvokeVoidAsync("openWhatsApp", phone, message);
+    }
+
+    private async Task SendReengagementMessage(PatientDto patient)
+    {
+        if (string.IsNullOrEmpty(patient.Phone)) return;
+        var phone = new string(patient.Phone.Where(char.IsDigit).ToArray());
+        if (phone.Length <= 11 && !phone.StartsWith("55")) phone = "55" + phone;
+        var message = $"Olá *{patient.FullName}*! 😊\n\nPassando para lembrar de agendar a sua próxima sessão aqui no *{SettingsService.AppTitle}*. Vamos reservar seu horário desta semana?\n\nQual dia e horário você prefere?";
+        await JS.InvokeVoidAsync("openWhatsApp", phone, message);
+    }
+
+    private async Task ConfirmAppointment(AppointmentDto appt)
+    {
+        try
+        {
+            var update = new UpdateAppointmentDto
+            {
+                Id = appt.Id,
+                PatientId = appt.PatientId,
+                ProfessionalId = appt.ProfessionalId,
+                Start = appt.Start,
+                End = appt.End,
+                Notes = appt.Notes,
+                Status = AppointmentStatus.Confirmed,
+                ExternalEventId = appt.ExternalEventId
+            };
+            await AppointmentService.UpdateAsync(update);
+            Snackbar.Add($"{SettingsService.GetAppointmentLabel()} confirmado com sucesso!", Severity.Success);
+            await LoadTomorrowAppointments();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Erro ao confirmar agendamento.", Severity.Error);
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private async Task MarkAsAwaiting(AppointmentDto appt)
+    {
+        try
+        {
+            var update = new UpdateAppointmentDto
+            {
+                Id = appt.Id,
+                PatientId = appt.PatientId,
+                ProfessionalId = appt.ProfessionalId,
+                Start = appt.Start,
+                End = appt.End,
+                Notes = appt.Notes,
+                Status = AppointmentStatus.AwaitingConfirmation,
+                ExternalEventId = appt.ExternalEventId
+            };
+            await AppointmentService.UpdateAsync(update);
+            await LoadTomorrowAppointments();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private HashSet<Guid> selectedTodayAppointmentIds = new();
+    private bool isBulkUpdatingStatus = false;
+
+    private void ToggleTodayAppointmentSelection(Guid apptId, bool isChecked)
+    {
+        if (isChecked)
+            selectedTodayAppointmentIds.Add(apptId);
+        else
+            selectedTodayAppointmentIds.Remove(apptId);
+    }
+
+    private async Task QuickChangeAppointmentStatus(AppointmentDto appt, ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<AppointmentStatus>(e.Value?.ToString(), out var newStatus) || appt.Status == newStatus)
+            return;
+
+        try
+        {
+            var update = new UpdateAppointmentDto
+            {
+                Id = appt.Id,
+                PatientId = appt.PatientId,
+                ProfessionalId = appt.ProfessionalId,
+                Start = appt.Start,
+                End = appt.End,
+                Notes = appt.Notes,
+                Status = newStatus,
+                ExternalEventId = appt.ExternalEventId
+            };
+            await AppointmentService.UpdateAsync(update);
+            appt.Status = newStatus;
+            todayCompletedCount = todayAppointments.Count(a => a.Status == AppointmentStatus.Completed);
+            Snackbar.Add($"Status de {appt.PatientName} atualizado para {GetStatusLabel(newStatus)}.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao atualizar status: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ApplyBulkAppointmentStatus(AppointmentStatus newStatus)
+    {
+        if (selectedTodayAppointmentIds.Count == 0 || isBulkUpdatingStatus) return;
+
+        isBulkUpdatingStatus = true;
+        int updatedCount = 0;
+        try
+        {
+            var targets = todayAppointments.Where(a => selectedTodayAppointmentIds.Contains(a.Id)).ToList();
+            foreach (var appt in targets)
+            {
+                if (appt.Status == newStatus) continue;
+                var update = new UpdateAppointmentDto
+                {
+                    Id = appt.Id,
+                    PatientId = appt.PatientId,
+                    ProfessionalId = appt.ProfessionalId,
+                    Start = appt.Start,
+                    End = appt.End,
+                    Notes = appt.Notes,
+                    Status = newStatus,
+                    ExternalEventId = appt.ExternalEventId
+                };
+                await AppointmentService.UpdateAsync(update);
+                appt.Status = newStatus;
+                updatedCount++;
+            }
+
+            todayCompletedCount = todayAppointments.Count(a => a.Status == AppointmentStatus.Completed);
+            selectedTodayAppointmentIds.Clear();
+            Snackbar.Add($"{updatedCount} atendimento(s) atualizado(s) para {GetStatusLabel(newStatus)}.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro na atualização em massa: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isBulkUpdatingStatus = false;
+        }
+    }
+
+    @inject ISnackbar Snackbar
+}

@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>PetFlow</title>
+    <base href="/" />
+
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet" />
+
+
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="css/app.css?v=20261201" />
+    <link rel="icon" type="image/svg+xml" href="icons/petflow-icon.svg?v=2" />
+    <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2" />
+    <link rel="shortcut icon" href="favicon.ico?v=2" />
+    <link href="PetFlow.Blazor.styles.css" rel="stylesheet" />
+    
+    <!-- PWA & Mobile Standalone Settings (ADM-18 / PWA-01 / TH2-04) -->
+    <link rel="manifest" href="manifest.json?v=2" />
+    <meta name="theme-color" content="#0E1117" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="PetFlow" />
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2" />
+    
+    <!-- Polyfill de Drag and Drop para Dispositivos Móveis (Touch) -->
+    <script src="js/DragDropTouch.js"></script>
+    <!-- Proteção contra arrastes acidentais com Click & Hold -->
+    <script src="js/hold-drag.js"></script>
+    <!-- UI-07: Controle de histórico/voltar no Mobile para modais -->
+    <script src="js/modalHistory.js"></script>
+    <!-- CTR-01: Canvas touch de assinatura eletrônica -->
+    <script src="js/signaturePad.js"></script>
+    <!-- AI-01/02/03: Utilitários Multimodais PetFlow Copilot -->
+    <script src="js/copilotMedia.js"></script>
+    <!-- INT-08 / NOTIF-01: Cache Client-Side IndexedDB + Web Notifications -->
+    <script src="js/localCacheDb.js"></script>
+    <!-- UI-05: Motor de Malha Cinética Reformer 60fps -->
+    <script src="js/kineticLanding.js"></script>
+    <!-- PWA-01: Utilitário de Instalação PWA Nativo -->
+    <script src="js/pwaInstall.js"></script>
+</head>
+
+<body class="font-sans antialiased" style="background-color:#EAECEF;">
+    <div id="app">
+        <!-- Adaptive Kinetic Pre-Load Chassis (UI-12) -->
+        <style>
+            .sf-preload-backdrop {
+                min-height: 100vh;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                padding: 24px;
+                background: #EAECEF;
+                background-image: radial-gradient(rgba(17, 20, 28, 0.065) 1px, transparent 1px);
+                background-size: 18px 18px;
+            }
+
+            .sf-preload-card {
+                background: radial-gradient(120% 150% at 50% -10%, #171C26 0%, #0E1117 74%);
+                color: #F5F7FA;
+                padding: 28px 34px;
+                border-radius: 26px;
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 24px 48px -20px rgba(0, 0, 0, 0.45);
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 14px;
+                min-width: 264px;
+                border: 1px solid rgba(255, 255, 255, 0.1);
+                animation: sfPreloadEnter 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
+            }
+
+            .sf-preload-bars {
+                display: flex;
+                align-items: flex-end;
+                gap: 6px;
+                height: 36px;
+            }
+
+            .sf-preload-bar {
+                width: 8px;
+                border-radius: 99px;
+                display: block;
+                transform-origin: bottom center;
+                will-change: transform, opacity;
+                animation: sfKineticBar 1.15s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+            }
+
+            .sf-preload-bar--1 {
+                height: 26px;
+                background: #F5F7FA;
+                animation-delay: 0ms;
+            }
+
+            .sf-preload-bar--2 {
+                height: 34px;
+                background: #FF4D1C;
+                animation-delay: 150ms;
+            }
+
+            .sf-preload-bar--3 {
+                height: 22px;
+                background: #10B981;
+                animation-delay: 300ms;
+            }
+
+            .sf-preload-status {
+                font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+                font-size: 11px;
+                letter-spacing: 0.16em;
+                text-transform: uppercase;
+                color: rgba(245, 247, 250, 0.65);
+                animation: sfPreloadStatus 1.8s ease-in-out infinite;
+            }
+
+            .sf-preload-track {
+                width: 144px;
+                height: 3px;
+                border-radius: 99px;
+                background: rgba(255, 255, 255, 0.12);
+                overflow: hidden;
+            }
+
+            .sf-preload-sweep {
+                width: 56px;
+                height: 100%;
+                border-radius: 99px;
+                background: linear-gradient(90deg, transparent 0%, #FF4D1C 50%, #10B981 100%);
+                will-change: transform;
+                animation: sfPreloadSweep 1.35s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+            }
+
+            @keyframes sfPreloadEnter {
+                from {
+                    opacity: 0;
+                    transform: translateY(8px) scale(0.96);
+                }
+                to {
+                    opacity: 1;
+                    transform: translateY(0) scale(1);
+                }
+            }
+
+            @keyframes sfKineticBar {
+                0%, 100% {
+                    transform: scaleY(0.45);
+                    opacity: 0.6;
+                }
+                45% {
+                    transform: scaleY(1);
+                    opacity: 1;
+                }
+            }
+
+            @keyframes sfPreloadStatus {
+                0%, 100% {
+                    opacity: 0.55;
+                }
+                50% {
+                    opacity: 0.95;
+                }
+            }
+
+            @keyframes sfPreloadSweep {
+                0% {
+                    transform: translateX(-64px);
+                }
+                100% {
+                    transform: translateX(152px);
+                }
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                .sf-preload-card {
+                    animation: sfPreloadFadeOnly 240ms ease-out both !important;
+                }
+                .sf-preload-bar {
+                    animation: sfKineticBar 1.6s ease-in-out infinite !important;
+                }
+                .sf-preload-sweep {
+                    animation: sfPreloadSweep 1.8s ease-in-out infinite !important;
+                }
+                .sf-preload-status {
+                    animation: sfPreloadStatus 2s ease-in-out infinite !important;
+                }
+            }
+
+            @keyframes sfPreloadFadeOnly {
+                from { opacity: 0; }
+                to { opacity: 1; }
+            }
+        </style>
+        <div class="sf-preload-backdrop" role="status" aria-live="polite" aria-label="Inicializando PetFlow">
+            <div class="sf-preload-card">
+                <div class="sf-preload-bars" aria-hidden="true">
+                    <span class="sf-preload-bar sf-preload-bar--1"></span>
+                    <span class="sf-preload-bar sf-preload-bar--2"></span>
+                    <span class="sf-preload-bar sf-preload-bar--3"></span>
+                </div>
+                <div style="font-weight:800;font-size:20px;letter-spacing:-0.03em;">PetFlow</div>
+                <div class="sf-preload-status">Inicializando Estação...</div>
+                <div class="sf-preload-track" aria-hidden="true">
+                    <div class="sf-preload-sweep"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui" class="hidden fixed bottom-0 left-0 right-0 bg-red-600 text-white p-4 shadow-lg z-50">
+        <div class="container mx-auto flex items-center justify-between">
+            <div class="flex items-center">
+                <svg class="w-6 h-6 mr-3" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd"
+                        d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
+                        clip-rule="evenodd" />
+                </svg>
+                <span>Ocorreu um erro inesperado.</span>
+            </div>
+            <button onclick="document.getElementById('blazor-error-ui').classList.add('hidden')"
+                class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded transition-colors">
+                Fechar
+            </button>
+        </div>
+    </div>
+
+    <script src="_framework/blazor.webassembly.js"></script>
+    
+    <script>
+        window.studioHistory = {
+            back: function () {
+                if (window.history.length > 1) {
+                    window.history.back();
+                }
+            },
+            forward: function () {
+                window.history.forward();
+            }
+        };
+
+        window.copyTextToClipboard = async function (text) {
+            if (!text) return false;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                }
+            } catch { }
+            try {
+                const ta = document.createElement("textarea");
+                ta.value = text;
+                ta.style.position = "fixed";
+                ta.style.opacity = "0";
+                document.body.appendChild(ta);
+                ta.select();
+                const ok = document.execCommand("copy");
+                document.body.removeChild(ta);
+                return ok;
+            } catch {
+                return false;
+            }
+        };
+
+        window.richTextEditor = {
+            execute: function (command, value) {
+                document.execCommand(command, false, value);
+            },
+            getHtml: function (element) {
+                return element.innerHTML;
+            },
+            setHtml: function (element, html) {
+                element.innerHTML = html;
+            }
+        };
+
+        window.downloadFile = function (filename, contentType, content) {
+            // Check if content is base64
+            let blob;
+            try {
+                // Try to decode base64. If it's just a regular string, this might fail or return garbage.
+                // But in this app, we specifically pass base64 for CSV/TXT exports.
+                const byteCharacters = atob(content);
+                const byteNumbers = new Array(byteCharacters.length);
+                for (let i = 0; i < byteCharacters.length; i++) {
+                    byteNumbers[i] = byteCharacters.charCodeAt(i);
+                }
+                const byteArray = new Uint8Array(byteNumbers);
+                blob = new Blob([byteArray], { type: contentType });
+            } catch (e) {
+                // If not base64 or decoding fails, fallback to raw string
+                blob = new Blob([content], { type: contentType });
+            }
+
+            const url = window.URL.createObjectURL(blob);
+            const linkElement = document.createElement('a');
+            linkElement.href = url;
+            linkElement.download = filename;
+            document.body.appendChild(linkElement);
+            linkElement.click();
+            document.body.removeChild(linkElement);
+            window.URL.revokeObjectURL(url);
+        };
+
+        window.openWhatsApp = function (phone, message) {
+            // INT-05: Validação de telefone antes de abrir WhatsApp
+            const cleanPhone = phone ? phone.replace(/\D/g, '') : '';
+            if (cleanPhone.length < 10 || cleanPhone.length > 15 || /^(\d)\1+$/.test(cleanPhone)) {
+                alert('Este paciente/contato não possui um número de WhatsApp válido cadastrado.');
+                return false;
+            }
+            const formattedPhone = (cleanPhone.length === 10 || cleanPhone.length === 11) ? ('55' + cleanPhone) : cleanPhone;
+            const url = `https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(message || '')}`;
+            window.open(url, '_blank');
+            return true;
+        };
+
+        window.generateReceiptPdf = function (htmlContent, filename) {
+            console.log('=== PDF Generation (Print) Started ===');
+
+            var printWindow = window.open('', '_blank', 'width=900,height=700');
+            if (!printWindow) {
+                alert('Por favor, permita pop-ups para gerar o PDF.');
+                return;
+            }
+
+            printWindow.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + filename + '</title><style>');
+            printWindow.document.write('* { box-sizing: border-box; margin: 0; padding: 0; }');
+            printWindow.document.write('body { font-family: Arial, sans-serif; font-size: 13px; color: #1e293b; background: #fff; padding: 30px; }');
+            printWindow.document.write('h1, h2, h3 { page-break-after: avoid; }');
+            printWindow.document.write('div { page-break-inside: avoid; }');
+            printWindow.document.write('@media print {');
+            printWindow.document.write('  body { padding: 15px; }');
+            printWindow.document.write('  .no-print { display: none !important; }');
+            printWindow.document.write('}');
+            printWindow.document.write('</style></head><body>');
+            printWindow.document.write(htmlContent);
+            printWindow.document.write('</body></html>');
+            printWindow.document.close();
+
+            // Trigger print after content loads
+            printWindow.onload = function () {
+                setTimeout(function () {
+                    printWindow.focus();
+                    printWindow.print();
+                }, 300);
+            };
+
+            // Fallback if onload doesn't fire
+            setTimeout(function () {
+                if (printWindow && !printWindow.closed) {
+                    printWindow.focus();
+                    printWindow.print();
+                }
+            }, 1000);
+        };
+
+        window.generateReceiptDoc = function (htmlContent, filename) {
+            console.log('=== DOC Generation Started ===');
+            const header = "<html xmlns:o='urn:schemas-microsoft-com:office:office' " +
+                "xmlns:w='urn:schemas-microsoft-com:office:word' " +
+                "xmlns='http://www.w3.org/TR/REC-html40'>" +
+                "<head><meta charset='utf-8'></head><body>";
+            const footer = "</body></html>";
+            const sourceHTML = header + htmlContent + footer;
+
+            // Use BOM for UTF-8 to ensure Word reads special characters (like R$) correctly
+            const blob = new Blob(['\ufeff', sourceHTML], {
+                type: 'application/msword'
+            });
+
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename.replace('.pdf', '.doc');
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            console.log('✅ DOC generated');
+        };
+        window.copyToClipboard = async function (text) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (err) {
+                console.error('Failed to copy: ', err);
+                return false;
+            }
+        };
+
+        window.scrollToTop = function () {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        let scrollListener = null;
+        window.registerScrollListener = function (dotNetHelper) {
+            if (scrollListener) {
+                window.removeEventListener('scroll', scrollListener);
+            }
+            scrollListener = () => {
+                try {
+                    dotNetHelper.invokeMethodAsync('OnWindowScroll', window.scrollY);
+                } catch (e) {
+                    console.warn("Scroll listener dotNetHelper reference lost.", e);
+                }
+            };
+            window.addEventListener('scroll', scrollListener);
+        };
+
+        window.unregisterScrollListener = function () {
+            if (scrollListener) {
+                window.removeEventListener('scroll', scrollListener);
+                scrollListener = null;
+            }
+        };
+
+        // Logger e validador de DragDropTouch
+        console.log("PetFlow Drag & Drop - Initializing diagnostics...");
+        if (typeof DragDropTouch !== 'undefined') {
+            console.log("PetFlow Drag & Drop - DragDropTouch polyfill loaded successfully!");
+        } else {
+            console.error("PetFlow Drag & Drop - DragDropTouch polyfill failed to load. Check network request or CDN URL.");
+        }
+        // PWA-01: Registro do Service Worker seguro
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/service-worker.js').catch((err) => {
+                    console.warn('ServiceWorker registration skipped:', err);
+                });
+            });
+        }
+    </script>
+</body>
+
+</html>

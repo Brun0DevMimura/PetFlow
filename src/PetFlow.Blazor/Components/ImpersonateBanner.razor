@@ -1,0 +1,114 @@
+@using PetFlow.Blazor.Services
+@inject IAuthService AuthService
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+@if (_isImpersonating && !IsOnSuperAdminPage())
+{
+    <div class="sticky top-[49px] sm:top-[57px] z-20 bg-amber-600 bg-gradient-to-r from-amber-600 via-orange-600 to-indigo-700 text-white shadow-md border-b border-white/20">
+        <div class="max-w-7xl mx-auto px-3 py-2 sm:px-4 sm:py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm">
+            <div class="flex items-center gap-2 sm:gap-3 truncate">
+                <span class="flex h-2.5 w-2.5 relative shrink-0">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
+                    <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-white"></span>
+                </span>
+                
+                <div class="flex items-center gap-1.5 truncate">
+                    <span class="font-black uppercase tracking-wider text-[10px] sm:text-xs bg-white/20 px-2 py-0.5 rounded-md shrink-0">
+                        Suporte Ativo
+                    </span>
+                    <span class="text-white/90 truncate">
+                        Conectado ao estúdio: <strong class="text-white font-bold underline decoration-white/40">@(_tenantName ?? "Estúdio Cliente")</strong>
+                    </span>
+                </div>
+            </div>
+
+            <button @onclick="ExitSupportMode" 
+                    disabled="@_isExiting"
+                    class="shrink-0 bg-white text-slate-900 hover:bg-slate-100 active:scale-95 font-bold px-3 py-1.5 sm:px-4 sm:py-1.5 rounded-xl text-xs transition-all shadow-sm flex items-center gap-1.5 cursor-pointer">
+                @if (_isExiting)
+                {
+                    <div class="animate-spin rounded-full h-3 w-3 border-2 border-slate-900/30 border-t-slate-900"></div>
+                    <span>Saindo...</span>
+                }
+                else
+                {
+                    <svg class="w-3.5 h-3.5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                    </svg>
+                    <span>Voltar ao Super Admin</span>
+                }
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _isImpersonating = false;
+    private string? _tenantName;
+    private bool _isExiting = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthService.OnImpersonateStateChanged += HandleStateChanged;
+        NavigationManager.LocationChanged += HandleLocationChanged;
+        await CheckImpersonationStatus();
+    }
+
+    private bool IsOnSuperAdminPage()
+    {
+        var relativePath = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+        return relativePath.StartsWith("super-admin", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await CheckImpersonationStatus();
+            StateHasChanged();
+        });
+    }
+
+    private void HandleStateChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await CheckImpersonationStatus();
+            StateHasChanged();
+        });
+    }
+
+    private async Task CheckImpersonationStatus()
+    {
+        _isImpersonating = await AuthService.IsImpersonatingAsync();
+        if (_isImpersonating)
+        {
+            _tenantName = await AuthService.GetImpersonateTenantNameAsync();
+        }
+    }
+
+    private async Task ExitSupportMode()
+    {
+        if (_isExiting) return;
+        _isExiting = true;
+        try
+        {
+            await AuthService.ExitImpersonateAsync();
+            Snackbar.Add("Modo de suporte encerrado. Retornando ao Super Admin...", Severity.Info);
+            NavigationManager.NavigateTo("/super-admin", forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao encerrar suporte: {ex.Message}", Severity.Error);
+            _isExiting = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        AuthService.OnImpersonateStateChanged -= HandleStateChanged;
+        NavigationManager.LocationChanged -= HandleLocationChanged;
+    }
+}

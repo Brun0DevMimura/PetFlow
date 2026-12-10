@@ -1,0 +1,81 @@
+@* Componente Checkbox customizado com Tailwind CSS *@
+
+<div class="@GetContainerClasses()">
+    <div class="flex items-start">
+        <div class="flex items-center h-5">
+            <input id="@Id"
+                   type="checkbox"
+                   class="@GetCheckboxClasses()"
+                   checked="@Value"
+                   disabled="@Disabled"
+                   @onchange="HandleChange" />
+        </div>
+        @if (!string.IsNullOrEmpty(Label) || ChildContent != null)
+        {
+            <div class="ml-3 text-sm">
+                <label for="@Id" class="@GetLabelClasses()">
+                    @if (!string.IsNullOrEmpty(Label))
+                    {
+                        @Label
+                    }
+                    else
+                    {
+                        @ChildContent
+                    }
+                </label>
+                @if (!string.IsNullOrEmpty(HelperText))
+                {
+                    <p class="text-gray-500">@HelperText</p>
+                }
+            </div>
+        }
+    </div>
+    
+    @if (!string.IsNullOrEmpty(ErrorText))
+    {
+        <p class="mt-1 text-sm text-red-600">@ErrorText</p>
+    }
+</div>
+
+@code {
+    [Parameter] public bool Value { get; set; }
+    [Parameter] public EventCallback<bool> ValueChanged { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? HelperText { get; set; }
+    [Parameter] public string? ErrorText { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string AdditionalClasses { get; set; } = "";
+    
+    private string Id { get; set; } = Guid.NewGuid().ToString();
+
+    private async Task HandleChange(ChangeEventArgs e)
+    {
+        if (e.Value is bool boolValue)
+        {
+            Value = boolValue;
+            await ValueChanged.InvokeAsync(boolValue);
+        }
+    }
+
+    private string GetContainerClasses()
+    {
+        return $"relative {AdditionalClasses}".Trim();
+    }
+
+    private string GetCheckboxClasses()
+    {
+        var baseClasses = "h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 transition-colors";
+        var disabledClasses = Disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer";
+        
+        return $"{baseClasses} {disabledClasses}".Trim();
+    }
+
+    private string GetLabelClasses()
+    {
+        var baseClasses = "font-medium text-gray-700";
+        var disabledClasses = Disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer";
+        
+        return $"{baseClasses} {disabledClasses}".Trim();
+    }
+}

@@ -1,0 +1,125 @@
+@if (IsOpen)
+{
+    <div class="fixed inset-0 z-50 overflow-y-auto overscroll-contain" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+        <!-- Background overlay -->
+        <div class="flex items-end sm:items-center justify-center min-h-[100dvh] p-3 sm:p-4 text-center">
+            <div class="fixed inset-0 bg-slate-950/55 backdrop-blur-[2px] transition-opacity" @onclick="Cancel"></div>
+
+            <div class="relative z-50 w-full max-w-full sm:max-w-lg rounded-2xl text-left overflow-hidden shadow-2xl border transition-all"
+                 style="background: var(--sf-surface); border-color: var(--sf-border); color: var(--sf-ink);">
+                <div class="px-4 pt-5 pb-4 sm:p-6 sm:pb-4">
+                    <div class="sm:flex sm:items-start">
+                        <div class="mx-auto flex-shrink-0 flex items-center justify-center h-12 w-12 rounded-full @GetIconBgColor() sm:mx-0 sm:h-10 sm:w-10">
+                            @if (Type == "danger")
+                            {
+                                <svg class="h-6 w-6 @GetIconColor()" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                </svg>
+                            }
+                            else if (Type == "warning")
+                            {
+                                <svg class="h-6 w-6 @GetIconColor()" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                </svg>
+                            }
+                            else
+                            {
+                                <svg class="h-6 w-6 @GetIconColor()" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                            }
+                        </div>
+                        <div class="mt-3 text-center sm:mt-0 sm:ml-4 sm:text-left flex-1">
+                            <h3 class="text-lg leading-6 font-medium text-gray-900" id="modal-title">
+                                @Title
+                            </h3>
+                            <div class="mt-2">
+                                <p class="text-sm text-gray-500">
+                                    @Message
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-gray-50 px-4 py-3 sm:px-6 sm:flex sm:flex-row-reverse gap-3">
+                    <button type="button" 
+                            @onclick="Confirm"
+                            class="w-full inline-flex justify-center rounded-lg border border-transparent shadow-sm px-4 py-2 @GetConfirmButtonClass() text-base font-medium text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 @GetConfirmButtonRing() sm:ml-3 sm:w-auto sm:text-sm transition-opacity">
+                        @ConfirmText
+                    </button>
+                    <button type="button" 
+                            @onclick="Cancel"
+                            class="mt-3 w-full inline-flex justify-center rounded-lg border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 sm:mt-0 sm:w-auto sm:text-sm transition-colors">
+                        @CancelText
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public string Title { get; set; } = "Confirmar ação";
+    [Parameter] public string Message { get; set; } = "Tem certeza que deseja continuar?";
+    [Parameter] public string ConfirmText { get; set; } = "Confirmar";
+    [Parameter] public string CancelText { get; set; } = "Cancelar";
+    [Parameter] public string Type { get; set; } = "info"; // info, warning, danger
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private async Task Confirm()
+    {
+        IsOpen = false;
+        await IsOpenChanged.InvokeAsync(false);
+        await OnConfirm.InvokeAsync();
+    }
+
+    private async Task Cancel()
+    {
+        IsOpen = false;
+        await IsOpenChanged.InvokeAsync(false);
+        await OnCancel.InvokeAsync();
+    }
+
+    private string GetIconBgColor()
+    {
+        return Type switch
+        {
+            "danger" => "bg-red-100",
+            "warning" => "bg-yellow-100",
+            _ => "bg-blue-100"
+        };
+    }
+
+    private string GetIconColor()
+    {
+        return Type switch
+        {
+            "danger" => "text-red-600",
+            "warning" => "text-yellow-600",
+            _ => "text-blue-600"
+        };
+    }
+
+    private string GetConfirmButtonClass()
+    {
+        return Type switch
+        {
+            "danger" => "bg-red-600 hover:bg-red-700",
+            "warning" => "bg-yellow-600 hover:bg-yellow-700",
+            _ => "bg-blue-600 hover:bg-blue-700"
+        };
+    }
+
+    private string GetConfirmButtonRing()
+    {
+        return Type switch
+        {
+            "danger" => "focus:ring-red-500",
+            "warning" => "focus:ring-yellow-500",
+            _ => "focus:ring-blue-500"
+        };
+    }
+}

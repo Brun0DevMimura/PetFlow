@@ -1,0 +1,86 @@
+@page "/lgpd"
+@using PetFlow.Shared.DTOs.Compliance
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+
+<PageTitle>Termo de Privacidade & LGPD</PageTitle>
+
+<div class="max-w-4xl mx-auto p-4 sm:p-6 pb-24 md:pb-8 space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold text-gray-900">Privacidade & Consentimento LGPD (SEC-04)</h1>
+        <p class="text-sm text-gray-500">Registro auditável de leitura e aceite da Política de Privacidade (Lei nº 13.709/2018).</p>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
+        <div class="prose prose-sm max-w-none text-gray-700 space-y-2 text-sm leading-relaxed">
+            <h2 class="text-base font-bold text-gray-900">Termo de Consentimento para Tratamento de Dados (Versão 1.0)</h2>
+            <p>1. Os dados cadastrais e clínicos (anamnese, evoluções e agendamentos) são armazenados com isolamento multi-tenant exclusivo para a prestação de serviços de saúde, Pilates e fisioterapia.</p>
+            <p>2. Os registros são protegidos por autenticação, controle de acesso granular por perfil e trilha de auditoria.</p>
+            <p>3. O titular tem direito à confirmação de tratamento, correção, portabilidade e eliminação dos dados, observados os prazos legais de guarda de prontuário.</p>
+        </div>
+
+        <label class="flex items-center gap-2.5 text-sm font-semibold text-gray-800 pt-2 cursor-pointer">
+            <input type="checkbox" @bind="accepted" class="rounded text-blue-600 h-4 w-4" />
+            Li e concordo com os Termos de Uso e Política de Privacidade (LGPD v1.0)
+        </label>
+
+        <button @onclick="SubmitAccept" disabled="@(!accepted || isSaving)"
+                class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm cursor-pointer disabled:opacity-50">
+            @(isSaving ? "Registrando..." : "Registrar Aceite Digital")
+        </button>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
+        <h3 class="text-base font-bold text-gray-800">Histórico de Aceites Registrados (@consents.Count)</h3>
+        @if (!consents.Any())
+        {
+            <p class="text-sm text-gray-400">Nenhum aceite registrado ainda.</p>
+        }
+        else
+        {
+            <div class="divide-y divide-gray-100 text-sm">
+                @foreach (var c in consents)
+                {
+                    <div class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                        <div>
+                            <span class="font-semibold text-gray-800">@c.SubjectName</span>
+                            <span class="ml-2 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">v@c.TermVersion</span>
+                        </div>
+                        <div class="text-xs text-gray-400 font-mono">
+                            @c.AcceptedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm") • @c.SignatureHash[..Math.Min(14, c.SignatureHash.Length)]...
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private bool accepted;
+    private bool isSaving;
+    private List<LgpdConsentDto> consents = new();
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        consents = await Http.GetFromJsonAsync<List<LgpdConsentDto>>("api/compliance/lgpd/consents") ?? new();
+    }
+
+    private async Task SubmitAccept()
+    {
+        try
+        {
+            isSaving = true;
+            var res = await Http.PostAsJsonAsync("api/compliance/lgpd/accept", new AcceptLgpdRequest { TermVersion = "1.0" });
+            if (!res.IsSuccessStatusCode) throw new Exception(await res.Content.ReadAsStringAsync());
+            Snackbar.Add("Aceite LGPD registrado com hash criptográfico!", Severity.Success);
+            accepted = false;
+            await Load();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { isSaving = false; }
+    }
+}

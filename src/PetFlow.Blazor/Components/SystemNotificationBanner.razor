@@ -1,0 +1,104 @@
+@using PetFlow.Blazor.Services
+@using PetFlow.Domain.Entities
+@inject IAuthService AuthService
+@inject IJSRuntime JS
+@implements IDisposable
+
+@if (_activeNotifications?.Any() == true)
+{
+    @foreach (var note in _activeNotifications)
+    {
+        <div class="relative animate-in slide-in-from-top duration-500 overflow-hidden">
+            <div class='flex items-center gap-4 px-6 py-3 border-b @GetStyles(note.Type)'>
+                <div class="flex-1 flex items-center gap-3">
+                    <span class="flex-shrink-0">
+                        @if (note.Type == "Update")
+                        {
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                        }
+                        else if (note.Type == "Warning")
+                        {
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                        }
+                        else
+                        {
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                        }
+                    </span>
+                    <div class="text-sm">
+                        <span class="font-bold">@note.Title:</span> @note.Message
+                    </div>
+                </div>
+                
+                @if (note.Type == "Update")
+                {
+                    <button @onclick="Reload" class="bg-white/20 hover:bg-white/30 px-3 py-1 rounded text-xs font-bold transition-colors">
+                        Atualizar Agora
+                    </button>
+                }
+
+                <button @onclick="() => Dismiss(note.Id)" class="p-1 hover:bg-black/5 rounded-full transition-colors">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private List<SystemNotification>? _activeNotifications;
+    private System.Threading.Timer? _timer;
+    private HashSet<Guid> _dismissedIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadNotifications();
+        // Poll every 5 minutes
+        _timer = new System.Threading.Timer(async _ => 
+        {
+            await InvokeAsync(async () => 
+            {
+                await LoadNotifications();
+                StateHasChanged();
+            });
+        }, null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
+    }
+
+    private async Task LoadNotifications()
+    {
+        try
+        {
+            var all = await AuthService.GetActiveNotifications();
+            _activeNotifications = all.Where(n => !_dismissedIds.Contains(n.Id)).ToList();
+        }
+        catch
+        {
+            // Silently fail for polling
+        }
+    }
+
+    private void Dismiss(Guid id)
+    {
+        _dismissedIds.Add(id);
+        _activeNotifications = _activeNotifications?.Where(n => n.Id != id).ToList();
+    }
+
+    private async Task Reload()
+    {
+        // Simple reload to refresh the SPA and maybe pickup new DLLs if it was an update
+        await JS.InvokeVoidAsync("location.reload");
+    }
+
+    private string GetStyles(string type) => type switch
+    {
+        "Update" => "bg-blue-600 text-white border-blue-700",
+        "Warning" => "bg-amber-100 text-amber-800 border-amber-200",
+        "Success" => "bg-green-600 text-white border-green-700",
+        _ => "bg-indigo-600 text-white border-indigo-700"
+    };
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+    }
+}

@@ -1,0 +1,232 @@
+@using PetFlow.Shared.DTOs.Products
+@using PetFlow.Blazor.Services
+@using PetFlow.Blazor.Components.UI
+@inject IProductService ProductService
+@inject ISnackbar Snackbar
+
+<div class="space-y-4">
+    <!-- KPIs de Estoque (FIN-06) -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+            <div class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Produtos Cadastrados</div>
+            <div class="text-xl sm:text-2xl font-black text-gray-900 mt-1">@products.Count</div>
+            <div class="text-xs text-gray-400 mt-0.5">@products.Count(p => p.Active) ativo(s)</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+            <div class="text-[11px] font-bold text-amber-600 uppercase tracking-wider">Estoque Baixo</div>
+            <div class="text-xl sm:text-2xl font-black text-amber-600 mt-1">@products.Count(p => p.IsLowStock)</div>
+            <div class="text-xs text-gray-400 mt-0.5">Abaixo do alerta mínimo</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+            <div class="text-[11px] font-bold text-blue-600 uppercase tracking-wider">Unidades em Estoque</div>
+            <div class="text-xl sm:text-2xl font-black text-blue-600 mt-1">@products.Where(p => p.Active).Sum(p => p.StockQuantity)</div>
+            <div class="text-xs text-gray-400 mt-0.5">Saldo físico total</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+            <div class="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">Valor em Estoque (Venda)</div>
+            <div class="text-xl sm:text-2xl font-black text-emerald-600 mt-1">@products.Where(p => p.Active).Sum(p => p.SalePrice * p.StockQuantity).ToString("C")</div>
+            <div class="text-xs text-gray-400 mt-0.5">Potencial de faturamento</div>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
+        <input type="text" @bind="search" @bind:event="oninput" placeholder="Buscar produto por nome ou categoria..."
+               class="flex-1 max-w-md px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+        <button @onclick="OpenNewModal" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-xl shadow-sm transition-colors cursor-pointer">
+            + Novo Produto
+        </button>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        @if (isLoading)
+        {
+            <div class="p-10 text-center text-gray-500 text-sm">Carregando produtos...</div>
+        }
+        else if (!FilteredProducts.Any())
+        {
+            <div class="p-12 text-center text-gray-500">
+                <p class="font-semibold text-gray-700">Nenhum produto cadastrado</p>
+                <p class="text-xs mt-1">Cadastre meias de pilates, faixas elásticas, bolas ou kits para vender no PDV.</p>
+            </div>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-100">
+                    <thead class="bg-gray-50 text-xs font-bold uppercase text-gray-500">
+                        <tr>
+                            <th class="px-5 py-3 text-left">Produto</th>
+                            <th class="px-5 py-3 text-left">Categoria</th>
+                            <th class="px-5 py-3 text-right">Venda / Custo</th>
+                            <th class="px-5 py-3 text-center">Saldo Rápido</th>
+                            <th class="px-5 py-3 text-right">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 text-sm">
+                        @foreach (var p in FilteredProducts)
+                        {
+                            <tr class="hover:bg-gray-50/70 @(p.Active ? "" : "opacity-55")">
+                                <td class="px-5 py-3.5">
+                                    <div class="font-semibold text-gray-900">@p.Name</div>
+                                    @if (p.IsLowStock)
+                                    {
+                                        <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">Estoque baixo (mín. @p.MinStockAlert)</span>
+                                    }
+                                </td>
+                                <td class="px-5 py-3.5 text-gray-600">@p.Category</td>
+                                <td class="px-5 py-3.5 text-right">
+                                    <div class="font-bold text-gray-900">@p.SalePrice.ToString("C")</div>
+                                    <div class="text-xs text-gray-400">Custo: @p.CostPrice.ToString("C")</div>
+                                </td>
+                                <td class="px-5 py-3.5">
+                                    <div class="flex items-center justify-center gap-2">
+                                        <button @onclick="() => Adjust(p, -1)" class="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 font-bold text-gray-700 cursor-pointer">-1</button>
+                                        <span class="min-w-[2.5rem] text-center font-black @(p.IsLowStock ? "text-amber-600" : "text-gray-900")">@p.StockQuantity</span>
+                                        <button @onclick="() => Adjust(p, 1)" class="w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 font-bold text-blue-700 cursor-pointer">+1</button>
+                                    </div>
+                                </td>
+                                <td class="px-5 py-3.5 text-right space-x-2">
+                                    <button @onclick="() => OpenEditModal(p)" class="text-xs font-semibold text-blue-600 hover:underline cursor-pointer">Editar</button>
+                                    <button @onclick="() => Toggle(p)" class="text-xs font-semibold text-gray-600 hover:underline cursor-pointer">@(p.Active ? "Inativar" : "Ativar")</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<Modal IsOpen="showModal" OnClose="() => showModal = false" Title="@(editingId.HasValue ? "Editar Produto" : "Novo Produto")">
+    <ChildContent>
+        <div class="space-y-3.5">
+            <div>
+                <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Nome do Produto *</label>
+                <input @bind="form.Name" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm" placeholder="Ex: Meia Pilates Antiderrapante" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Categoria</label>
+                <input @bind="form.Category" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm" placeholder="Ex: Acessórios, Vestuário, Suplementos" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Preço de Venda (R$)</label>
+                    <input type="number" step="0.01" @bind="form.SalePrice" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Custo (R$)</label>
+                    <input type="number" step="0.01" @bind="form.CostPrice" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Estoque Atual</label>
+                    <input type="number" @bind="form.StockQuantity" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Alerta Mínimo</label>
+                    <input type="number" @bind="form.MinStockAlert" class="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm" />
+                </div>
+            </div>
+        </div>
+    </ChildContent>
+    <Footer>
+        <Button Variant="ghost" OnClick="() => showModal = false">Cancelar</Button>
+        <Button Variant="primary" OnClick="Save" Disabled="isSaving">@(isSaving ? "Salvando..." : "Salvar Produto")</Button>
+    </Footer>
+</Modal>
+
+@code {
+    private List<ProductDto> products = new();
+    private bool isLoading = true;
+    private string search = "";
+    private bool showModal = false;
+    private bool isSaving = false;
+    private Guid? editingId;
+    private UpdateProductDto form = new();
+
+    private IEnumerable<ProductDto> FilteredProducts => string.IsNullOrWhiteSpace(search)
+        ? products
+        : products.Where(p => p.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || p.Category.Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    public async Task Load()
+    {
+        try
+        {
+            isLoading = true;
+            products = await ProductService.GetAllAsync(includeInactive: true);
+        }
+        catch (Exception ex) { Snackbar.Add($"Erro ao carregar produtos: {ex.Message}", Severity.Error); }
+        finally { isLoading = false; }
+    }
+
+    private void OpenNewModal()
+    {
+        editingId = null;
+        form = new UpdateProductDto { Category = "Acessórios", MinStockAlert = 3, Active = true };
+        showModal = true;
+    }
+
+    private void OpenEditModal(ProductDto p)
+    {
+        editingId = p.Id;
+        form = new UpdateProductDto
+        {
+            Id = p.Id,
+            Name = p.Name,
+            Category = p.Category,
+            SalePrice = p.SalePrice,
+            CostPrice = p.CostPrice,
+            StockQuantity = p.StockQuantity,
+            MinStockAlert = p.MinStockAlert,
+            Active = p.Active
+        };
+        showModal = true;
+    }
+
+    private async Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(form.Name))
+        {
+            Snackbar.Add("Informe o nome do produto.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            isSaving = true;
+            if (editingId.HasValue)
+                await ProductService.UpdateAsync(form);
+            else
+                await ProductService.CreateAsync(form);
+
+            Snackbar.Add("Produto salvo com sucesso!", Severity.Success);
+            showModal = false;
+            await Load();
+        }
+        catch (Exception ex) { Snackbar.Add($"Erro ao salvar: {ex.Message}", Severity.Error); }
+        finally { isSaving = false; }
+    }
+
+    private async Task Adjust(ProductDto p, int delta)
+    {
+        try
+        {
+            await ProductService.AdjustStockAsync(p.Id, delta);
+            p.StockQuantity = Math.Max(0, p.StockQuantity + delta);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    private async Task Toggle(ProductDto p)
+    {
+        try
+        {
+            await ProductService.ToggleAsync(p.Id);
+            await Load();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

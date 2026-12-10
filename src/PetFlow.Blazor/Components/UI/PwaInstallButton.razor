@@ -1,0 +1,107 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+@if (!_isStandalone)
+{
+    <button type="button"
+            @onclick="HandleInstallClick"
+            class="@CssClass flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95"
+            style="@Style"
+            title="Instalar PetFlow no dispositivo">
+        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+        </svg>
+        <span>@ButtonText</span>
+    </button>
+}
+
+@if (_showIosModal)
+{
+    <div class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div class="sf-card max-w-sm w-full rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2 text-sm font-bold text-slate-900">
+                    <span>📲</span>
+                    <span>Instalar no iPhone / iPad</span>
+                </div>
+                <button type="button" @onclick="() => _showIosModal = false" class="text-slate-400 hover:text-slate-600">✕</button>
+            </div>
+            <div class="space-y-3 text-xs text-slate-600">
+                <p>Para adicionar o PetFlow à sua tela de início:</p>
+                <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <span class="font-bold text-slate-800">1.</span>
+                    <span>Toque no botão de <strong>Compartilhar</strong> (ícone com quadrado e seta para cima <strong class="text-blue-600">↑</strong>) na barra do Safari.</span>
+                </div>
+                <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <span class="font-bold text-slate-800">2.</span>
+                    <span>Role para baixo e selecione <strong>"Adicionar à Tela de Início"</strong>.</span>
+                </div>
+                <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <span class="font-bold text-slate-800">3.</span>
+                    <span>Toque em <strong>Adicionar</strong> no canto superior direito.</span>
+                </div>
+            </div>
+            <button type="button" @onclick="() => _showIosModal = false"
+                    class="w-full sf-btn-primary py-2.5 rounded-xl text-xs font-bold text-white cursor-pointer">
+                Entendi
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string ButtonText { get; set; } = "Instalar Aplicativo";
+    [Parameter] public string CssClass { get; set; } = "w-full bg-slate-100 hover:bg-slate-200 text-slate-700";
+    [Parameter] public string Style { get; set; } = "";
+
+    private bool _isStandalone = false;
+    private bool _showIosModal = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                _isStandalone = await JS.InvokeAsync<bool>("pwaHelper.isStandalone");
+                StateHasChanged();
+            }
+            catch { }
+        }
+    }
+
+    private async Task HandleInstallClick()
+    {
+        try
+        {
+            var isIos = await JS.InvokeAsync<bool>("pwaHelper.isIos");
+            if (isIos)
+            {
+                _showIosModal = true;
+                return;
+            }
+
+            var res = await JS.InvokeAsync<PwaInstallResult>("pwaHelper.promptInstall");
+            if (res != null && res.Success)
+            {
+                _isStandalone = true;
+                Snackbar.Add("Aplicativo instalado com sucesso!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Para instalar: use o menu do seu navegador (⋮) e clique em 'Instalar Aplicativo'.", Severity.Info);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Dica: Você pode instalar pelo menu do navegador (⋮). {ex.Message}", Severity.Info);
+        }
+    }
+
+    private class PwaInstallResult
+    {
+        public bool Success { get; set; }
+        public string? Outcome { get; set; }
+    }
+}

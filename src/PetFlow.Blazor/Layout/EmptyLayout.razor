@@ -1,0 +1,48 @@
+@inherits LayoutComponentBase
+@using PetFlow.Blazor.Services
+@inject ISnackbar Snackbar
+@inject ClientSettingsService SettingsService
+@implements IDisposable
+
+@{
+    var palette = SettingsService.ResolveActivePalette();
+    var primaryRgb = ClientSettingsService.HexToRgbString(palette.Primary, "255, 77, 28");
+    var secondaryRgb = ClientSettingsService.HexToRgbString(palette.Secondary, "16, 185, 129");
+}
+
+<style>
+    :root {
+        --sf-bg: @palette.Bg;
+        --sf-dot: @palette.Dot;
+        --sf-surface: @palette.Surface;
+        --sf-surface-2: @palette.Surface2;
+        --sf-border: @palette.Border;
+        --sf-ink: @palette.Ink;
+        --sf-muted: @palette.Muted;
+        --sf-visor: @palette.Visor;
+        --sf-visor-2: @palette.Visor2;
+        --sf-visor-ink: @palette.VisorInk;
+        --sf-primary: @palette.Primary;
+        --sf-primary-rgb: @primaryRgb;
+        --sf-secondary: @palette.Secondary;
+        --sf-secondary-rgb: @secondaryRgb;
+    }
+</style>
+
+<UpdateNotifier />
+<div class="min-h-[100dvh] w-full overflow-x-clip @(palette.IsDark ? "sf-dark-mode" : "")">
+    @Body
+</div>
+<SnackbarProvider />
+
+@code {
+    protected override void OnInitialized()
+    {
+        SettingsService.OnChange += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        SettingsService.OnChange -= StateHasChanged;
+    }
+}

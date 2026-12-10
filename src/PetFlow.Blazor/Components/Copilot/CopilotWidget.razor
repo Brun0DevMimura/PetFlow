@@ -1,0 +1,152 @@
+@using Microsoft.JSInterop
+@using System.Text.RegularExpressions
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JS
+@implements IDisposable
+
+@if (isOpen)
+{
+    <div @onclick="Close" class="fixed inset-0 bg-slate-950/45 backdrop-blur-xs z-50"></div>
+
+    <aside @ref="drawerElement"
+           class="fixed inset-0 md:inset-y-0 md:left-auto md:right-0 md:w-[440px] h-[100dvh] max-h-[100dvh] z-50 shadow-2xl flex flex-col border-l overflow-hidden"
+           style="background: var(--sf-surface); border-color: var(--sf-border); color: var(--sf-ink);">
+        <!-- Alça de redimensionamento lateral (Desktop) -->
+        <div @ref="resizeHandleElement"
+             title="Arraste para ajustar a largura da SecretarIA"
+             class="hidden md:flex items-center justify-center absolute inset-y-0 left-0 w-2 -ml-1 cursor-col-resize z-20 group hover:bg-indigo-500/20 transition-colors">
+            <span class="w-1 h-10 rounded-full bg-slate-300 group-hover:bg-indigo-500 transition-colors"></span>
+        </div>
+
+        <!-- Cabeçalho Visor OLED -->
+        <div class="px-4 py-3.5 sf-visor flex items-center justify-between flex-shrink-0 border-0 border-b border-white/10">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-8 h-8 rounded-xl flex items-center justify-center font-mono font-black text-xs text-white shadow-sm shrink-0"
+                     style="background: var(--sf-primary)">
+                    IA
+                </div>
+                <div class="min-w-0">
+                    <h2 class="text-sm font-extrabold leading-tight truncate">SecretarIA</h2>
+                    <p class="text-[11px] opacity-75 truncate">
+                        @if (monthlyLimit > 0)
+                        {
+                            <span>@remainingQuota / @monthlyLimit créditos restantes</span>
+                        }
+                        else
+                        {
+                            <span>Assistente Multimodal da Clínica</span>
+                        }
+                    </p>
+                </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+                <button type="button" @onclick="OpenFullScreen" title="Abrir em Tela Cheia (/secretaria)"
+                        class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>
+                </button>
+                <button type="button" @onclick="ClearChatAsync" title="Nova conversa"
+                        class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                </button>
+                <button type="button" @onclick="Close" title="Fechar"
+                        class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+        </div>
+
+        <SecretarIAChatCore @ref="chatCore"
+                            ActivePatientId="ActivePatientId"
+                            CurrentRoute="@CurrentRoute"
+                            IsDrawerMode="true"
+                            OnCloseRequested="Close"
+                            OnQuotaUpdated="HandleQuotaUpdated" />
+    </aside>
+}
+
+@code {
+    private static readonly Regex PatientRouteRegex = new(@"patients/([0-9a-fA-F\-]{36})", RegexOptions.Compiled);
+
+    private bool isOpen;
+    private bool resizeInitialized;
+    private int remainingQuota;
+    private int monthlyLimit;
+
+    private SecretarIAChatCore? chatCore;
+    private ElementReference drawerElement;
+    private ElementReference resizeHandleElement;
+    private DotNetObjectReference<CopilotWidget>? dotNetRef;
+
+    private string CurrentRoute => NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+
+    private Guid? ActivePatientId
+    {
+        get
+        {
+            var match = PatientRouteRegex.Match(CurrentRoute);
+            return match.Success && Guid.TryParse(match.Groups[1].Value, out var id) ? id : null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            dotNetRef = DotNetObjectReference.Create(this);
+            try { await JS.InvokeVoidAsync("copilotMedia.registerShortcut", dotNetRef); } catch { }
+        }
+
+        if (isOpen && !resizeInitialized)
+        {
+            resizeInitialized = true;
+            try { await JS.InvokeVoidAsync("copilotMedia.initDrawerResize", drawerElement, resizeHandleElement, 360, 860); } catch { }
+        }
+        else if (!isOpen && resizeInitialized)
+        {
+            resizeInitialized = false;
+        }
+    }
+
+    [JSInvokable]
+    public async Task ToggleFromShortcut()
+    {
+        try
+        {
+            var isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth < 768");
+            if (isMobile)
+            {
+                isOpen = false;
+                NavigationManager.NavigateTo("/secretaria");
+                return;
+            }
+        }
+        catch { }
+
+        isOpen = !isOpen;
+        StateHasChanged();
+    }
+
+    private void OpenFullScreen()
+    {
+        isOpen = false;
+        NavigationManager.NavigateTo("/secretaria");
+    }
+
+    private void Close() => isOpen = false;
+
+    private void HandleQuotaUpdated((int Remaining, int Limit) quota)
+    {
+        remainingQuota = quota.Remaining;
+        monthlyLimit = quota.Limit;
+    }
+
+    private async Task ClearChatAsync()
+    {
+        if (chatCore != null) await chatCore.ClearChatAsync();
+    }
+
+    public void Dispose()
+    {
+        dotNetRef?.Dispose();
+    }
+}

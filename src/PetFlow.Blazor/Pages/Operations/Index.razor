@@ -1,0 +1,940 @@
+@page "/operations"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.JSInterop
+@using PetFlow.Domain.Entities
+@using PetFlow.Shared.DTOs.Operations
+@using PetFlow.Blazor.Services
+@attribute [Authorize]
+@inject IOperationsService OperationsService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Serviços, Parceiros &amp; Comissões</PageTitle>
+
+<div class="min-h-screen bg-slate-50 p-3 sm:p-6 pb-24 md:pb-8 max-w-7xl 2xl:max-w-[1600px] mx-auto">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+        <div>
+            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Operações, Serviços &amp; Comissões</h1>
+            <p class="text-xs sm:text-sm text-slate-500">Catálogo de atendimentos, clínicas parceiras, regras de comissão e fechamento por profissional.</p>
+        </div>
+    </div>
+
+    <!-- Navegação por Abas Fixas (P8 / TH2-21) -->
+    <div class="sticky top-[54px] sm:top-[60px] z-20 flex overflow-x-auto gap-1.5 bg-white/95 backdrop-blur-md p-1.5 rounded-xl border border-slate-200 shadow-xs mb-6">
+        <button @onclick='() => activeTab = "report"'
+                class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all @(activeTab == "report" ? "bg-blue-600 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100")">
+            📊 Relatório &amp; Comissões
+        </button>
+        <button @onclick='async () => { activeTab = "closing"; if (closingReport == null) await LoadClosingReportAsync(); }'
+                class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all @(activeTab == "closing" ? "bg-blue-600 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100")">
+            Fechamento &amp; Extratos
+        </button>
+        <button @onclick='() => activeTab = "services"'
+                class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all @(activeTab == "services" ? "bg-blue-600 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100")">
+            🩺 Tipos de Serviço
+        </button>
+        <button @onclick='() => activeTab = "commissions"'
+                class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all @(activeTab == "commissions" ? "bg-blue-600 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100")">
+            💼 Regras de Comissão &amp; Home Care
+        </button>
+        <button @onclick='() => activeTab = "partners"'
+                class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all @(activeTab == "partners" ? "bg-blue-600 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100")">
+            🏥 Clínicas Parceiras
+        </button>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="flex justify-center py-16">
+            <div class="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+        </div>
+    }
+    else if (activeTab == "report")
+    {
+        <!-- FIN-09: RELATÓRIO DE ATENDIMENTOS & FECHAMENTO DE COMISSÕES -->
+        <div class="space-y-5">
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col lg:flex-row gap-3 items-end">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1 w-full">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Data Início</label>
+                        <input type="date" @bind="reportStart" class="w-full rounded-lg border-slate-300 text-sm px-2.5 py-2" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Data Fim</label>
+                        <input type="date" @bind="reportEnd" class="w-full rounded-lg border-slate-300 text-sm px-2.5 py-2" />
+                    </div>
+                    <div class="col-span-2">
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Profissional</label>
+                        <select @bind="reportProfessionalId" class="w-full rounded-lg border-slate-300 text-sm px-2.5 py-2 bg-white">
+                            <option value="">Todos os Profissionais</option>
+                            @foreach (var p in professionals)
+                            {
+                                <option value="@p.UserId">@p.FullName</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="flex flex-wrap gap-2 w-full lg:w-auto">
+                    <button @onclick="SetReportToday" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Hoje</button>
+                    <button @onclick="SetReportThisMonth" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Este Mês</button>
+                    <button @onclick="LoadReportAsync" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs">Filtrar</button>
+                    <button @onclick="ExportReportCsvAsync" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">Exportar CSV</button>
+                </div>
+            </div>
+
+            @if (commissionReport != null)
+            {
+                <!-- KPIs -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div class="bg-white rounded-xl border border-slate-200 p-4">
+                        <span class="text-xs font-semibold text-slate-500">Atendimentos Concluídos</span>
+                        <div class="text-2xl font-bold text-slate-900 mt-1">@commissionReport.TotalCompletedSessions</div>
+                    </div>
+                    <div class="bg-white rounded-xl border border-slate-200 p-4">
+                        <span class="text-xs font-semibold text-slate-500">Receita de Serviços</span>
+                        <div class="text-2xl font-bold text-blue-700 mt-1">R$ @commissionReport.TotalServiceRevenue.ToString("N2")</div>
+                    </div>
+                    <div class="bg-white rounded-xl border border-slate-200 p-4">
+                        <span class="text-xs font-semibold text-slate-500">Deslocamento Home Care</span>
+                        <div class="text-2xl font-bold text-amber-600 mt-1">R$ @commissionReport.TotalTravelCost.ToString("N2")</div>
+                    </div>
+                    <div class="bg-white rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+                        <span class="text-xs font-semibold text-emerald-700">Total Comissões a Pagar</span>
+                        <div class="text-2xl font-bold text-emerald-700 mt-1">R$ @commissionReport.TotalCommissionPayable.ToString("N2")</div>
+                    </div>
+                </div>
+
+                <!-- Resumo por Profissional -->
+                <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                    <div class="px-4 py-3 border-b border-slate-100 font-bold text-sm text-slate-800">
+                        Fechamento por Profissional (@commissionReport.StartDate.ToString("dd/MM/yyyy") a @commissionReport.EndDate.ToString("dd/MM/yyyy"))
+                    </div>
+                    @if (commissionReport.Professionals.Count == 0)
+                    {
+                        <div class="p-8 text-center text-sm text-slate-500">Nenhum atendimento encontrado neste período.</div>
+                    }
+                    else
+                    {
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                                <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                                    <tr>
+                                        <th class="px-4 py-3 text-left">Profissional</th>
+                                        <th class="px-4 py-3 text-left">Regra</th>
+                                        <th class="px-4 py-3 text-center">Concluídos</th>
+                                        <th class="px-4 py-3 text-center">Faltas</th>
+                                        <th class="px-4 py-3 text-right">Valor Serviços</th>
+                                        <th class="px-4 py-3 text-right">Home Care</th>
+                                        <th class="px-4 py-3 text-right">Comissão a Pagar</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    @foreach (var p in commissionReport.Professionals)
+                                    {
+                                        <tr class="hover:bg-slate-50">
+                                            <td class="px-4 py-3 font-semibold text-slate-900 flex items-center gap-2">
+                                                <span class="w-3 h-3 rounded-full flex-shrink-0" style="background-color: @p.AgendaColor"></span>
+                                                <span>@p.ProfessionalName</span>
+                                            </td>
+                                            <td class="px-4 py-3 text-xs text-slate-600">
+                                                @(p.CommissionType == CommissionType.FixedPerSession
+                                                    ? $"R$ {p.CommissionRuleValue:N2} / sessão"
+                                                    : $"{p.CommissionRuleValue:N1}%")
+                                            </td>
+                                            <td class="px-4 py-3 text-center font-bold text-teal-700">@p.CompletedSessions</td>
+                                            <td class="px-4 py-3 text-center text-rose-600">@p.AbsentSessions</td>
+                                            <td class="px-4 py-3 text-right">R$ @p.TotalServiceValue.ToString("N2")</td>
+                                            <td class="px-4 py-3 text-right text-amber-700">R$ @p.TotalTravelCost.ToString("N2")</td>
+                                            <td class="px-4 py-3 text-right font-bold text-emerald-700">R$ @p.TotalCommission.ToString("N2")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+
+                <!-- Lista Detalhada de Atendimentos -->
+                @if (commissionReport.Sessions.Count > 0)
+                {
+                    <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                        <div class="px-4 py-3 border-b border-slate-100 font-bold text-sm text-slate-800">
+                            Detalhamento dos Atendimentos (@commissionReport.Sessions.Count)
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                                <thead class="bg-slate-50 uppercase text-slate-500">
+                                    <tr>
+                                        <th class="px-3 py-2.5 text-left">Data / Hora</th>
+                                        <th class="px-3 py-2.5 text-left">Profissional</th>
+                                        <th class="px-3 py-2.5 text-left">Paciente</th>
+                                        <th class="px-3 py-2.5 text-left">Serviço</th>
+                                        <th class="px-3 py-2.5 text-center">Status</th>
+                                        <th class="px-3 py-2.5 text-right">Valor</th>
+                                        <th class="px-3 py-2.5 text-right">Comissão</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    @foreach (var s in commissionReport.Sessions)
+                                    {
+                                        <tr class="hover:bg-slate-50">
+                                            <td class="px-3 py-2.5 whitespace-nowrap font-mono text-slate-700">@s.Start.ToString("dd/MM HH:mm")</td>
+                                            <td class="px-3 py-2.5 font-semibold text-slate-800">@s.ProfessionalName</td>
+                                            <td class="px-3 py-2.5">
+                                                <div class="font-medium text-slate-900">@s.PatientName</div>
+                                                @if (!string.IsNullOrWhiteSpace(s.PartnerClinicName))
+                                                {
+                                                    <span class="text-[10px] text-indigo-600 font-semibold">🏥 @s.PartnerClinicName</span>
+                                                }
+                                            </td>
+                                            <td class="px-3 py-2.5">
+                                                @s.ServiceTypeName
+                                                @if (s.IsHomeCare)
+                                                {
+                                                    <span class="ml-1 text-amber-600 font-semibold">(🏠)</span>
+                                                }
+                                            </td>
+                                            <td class="px-3 py-2.5 text-center">
+                                                <span class="px-2 py-0.5 rounded-full font-semibold @(s.Status == AppointmentStatus.Completed ? "bg-teal-100 text-teal-800" : s.Status == AppointmentStatus.Absent ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-600")">
+                                                    @s.Status
+                                                </span>
+                                            </td>
+                                            <td class="px-3 py-2.5 text-right">R$ @s.ServicePrice.ToString("N2")</td>
+                                            <td class="px-3 py-2.5 text-right font-bold text-emerald-700">R$ @s.CommissionAmount.ToString("N2")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+    }
+    else if (activeTab == "services")
+    {
+        <!-- CAD-06: CATÁLOGO DE TIPOS DE SERVIÇO -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3 h-fit">
+                <h3 class="text-base font-bold text-slate-900">@(editingServiceId.HasValue ? "Editar Serviço" : "Novo Tipo de Serviço")</h3>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nome do Serviço *</label>
+                    <input type="text" @bind="serviceForm.Name" placeholder="Ex: Fisioterapia, Pilates, Home Care..."
+                           class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Duração (min)</label>
+                        <input type="number" @bind="serviceForm.DefaultDurationMinutes" min="10" max="480"
+                               class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Valor Padrão (R$)</label>
+                        <input type="number" step="0.01" min="0" @bind="serviceForm.DefaultPrice"
+                               class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Cor na Agenda</label>
+                        <input type="color" @bind="serviceForm.ColorHex" class="w-12 h-9 rounded border border-slate-300 cursor-pointer" />
+                    </div>
+                    <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 mt-4 cursor-pointer">
+                        <input type="checkbox" @bind="serviceForm.IsHomeCareDefault" class="rounded text-amber-600" />
+                        <span>Atendimento a Domicílio por padrão</span>
+                    </label>
+                </div>
+                <div class="flex gap-2 pt-2">
+                    <button @onclick="SaveServiceTypeAsync" class="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold">
+                        @(editingServiceId.HasValue ? "Salvar Alterações" : "Cadastrar Serviço")
+                    </button>
+                    @if (editingServiceId.HasValue)
+                    {
+                        <button @onclick="ResetServiceForm" class="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">Cancelar</button>
+                    }
+                </div>
+            </div>
+
+            <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                    <span class="font-bold text-sm text-slate-800">Serviços Cadastrados (@serviceTypes.Count)</span>
+                    @if (serviceTypes.Count == 0)
+                    {
+                        <button @onclick="SeedDefaultServicesAsync" class="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold">
+                            ✨ Carregar Padrões (Fisioterapia, Pilates, Home Care)
+                        </button>
+                    }
+                </div>
+                @if (serviceTypes.Count == 0)
+                {
+                    <div class="p-10 text-center text-sm text-slate-500">
+                        Nenhum serviço cadastrado ainda. Cadastre ao lado ou clique no botão acima para carregar os padrões.
+                    </div>
+                }
+                else
+                {
+                    <div class="divide-y divide-slate-100">
+                        @foreach (var s in serviceTypes)
+                        {
+                            <div class="p-4 flex items-center justify-between gap-3 hover:bg-slate-50">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <span class="w-4 h-4 rounded-full flex-shrink-0" style="background-color: @s.ColorHex"></span>
+                                    <div class="min-w-0">
+                                        <div class="font-bold text-sm text-slate-900 flex items-center gap-2">
+                                            <span class="truncate">@s.Name</span>
+                                            @if (s.IsHomeCareDefault)
+                                            {
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">🏠 Home Care</span>
+                                            }
+                                        </div>
+                                        <div class="text-xs text-slate-500">@s.DefaultDurationMinutes min • R$ @s.DefaultPrice.ToString("N2")</div>
+                                    </div>
+                                </div>
+                                <div class="flex gap-2">
+                                    <button @onclick="() => EditServiceType(s)" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">Editar</button>
+                                    <button @onclick="() => DeleteServiceTypeAsync(s.Id)" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700">Excluir</button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (activeTab == "commissions")
+    {
+        <!-- FIN-08 & APT-08: COMISSÕES DOS PROFISSIONAIS + TARIFAS HOME CARE -->
+        <div class="space-y-6">
+            <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-slate-100">
+                    <h3 class="font-bold text-sm text-slate-900">Regras de Comissão &amp; Cor na Agenda Visão de Balcão</h3>
+                    <p class="text-xs text-slate-500">Defina a comissão por atendimento concluído e a cor de cada profissional na agenda.</p>
+                </div>
+                <div class="divide-y divide-slate-100">
+                    @foreach (var p in professionals)
+                    {
+                        <div class="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                            <div class="flex items-center gap-3">
+                                <input type="color" @bind="p.AgendaColor" class="w-9 h-9 rounded-lg border border-slate-200 cursor-pointer" title="Cor na Agenda Balcão" />
+                                <div>
+                                    <div class="font-bold text-sm text-slate-900">@p.FullName</div>
+                                    <div class="text-xs text-slate-500">@p.Role • @p.Email</div>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <select @bind="p.CommissionType" class="rounded-lg border-slate-300 text-xs px-2.5 py-2 bg-white">
+                                    <option value="@CommissionType.Percentage">Percentual (%)</option>
+                                    <option value="@CommissionType.FixedPerSession">Valor Fixo por Sessão (R$)</option>
+                                </select>
+                                <input type="number" step="0.5" min="0" @bind="p.CommissionValue"
+                                       class="w-28 rounded-lg border-slate-300 text-xs px-2.5 py-2" />
+                                <button @onclick="() => SaveProfessionalCommissionAsync(p)"
+                                        class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
+                                    Salvar
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Tarifas Home Care Pro -->
+            <div class="bg-white rounded-xl border border-amber-200 shadow-xs p-5 space-y-3">
+                <div>
+                    <h3 class="font-bold text-sm text-slate-900">🏠 Tarifas Padrão de Deslocamento (Home Care Pro)</h3>
+                    <p class="text-xs text-slate-500">Usadas automaticamente ao calcular a distância (km) a partir do endereço da clínica.</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Valor por km (R$/km)</label>
+                        <input type="number" step="0.10" min="0" @bind="homeCareSettings.HomeCareCostPerKm"
+                               class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Taxa Fixa Base (R$)</label>
+                        <input type="number" step="1" min="0" @bind="homeCareSettings.HomeCareFixedFee"
+                               class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                    </div>
+                    <div>
+                        <button @onclick="SaveHomeCareSettingsAsync"
+                                class="w-full py-2.5 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">
+                            Salvar Tarifas Home Care
+                        </button>
+                    </div>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(homeCareSettings.ClinicFullAddress))
+                {
+                    <p class="text-xs text-slate-500">📍 Origem configurada (endereço da clínica): <strong class="text-slate-700">@homeCareSettings.ClinicFullAddress</strong></p>
+                }
+            </div>
+        </div>
+    }
+    else if (activeTab == "partners")
+    {
+        <!-- CAD-05: CLÍNICAS TERCEIRAS / PARCEIRAS -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3 h-fit">
+                <h3 class="text-base font-bold text-slate-900">@(editingPartnerId.HasValue ? "Editar Clínica Parceira" : "Nova Clínica Parceira")</h3>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nome da Clínica *</label>
+                    <input type="text" @bind="partnerForm.Name" placeholder="Ex: Clínica Corpo & Movimento"
+                           class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Telefone</label>
+                    <input type="text" @bind="partnerForm.Phone" placeholder="(00) 00000-0000"
+                           class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Endereço</label>
+                    <input type="text" @bind="partnerForm.Address" placeholder="Endereço da clínica parceira"
+                           class="w-full rounded-lg border-slate-300 text-sm px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Observações / Acordo</label>
+                    <textarea rows="2" @bind="partnerForm.Notes" class="w-full rounded-lg border-slate-300 text-sm px-3 py-2"></textarea>
+                </div>
+                <div class="flex gap-2 pt-2">
+                    <button @onclick="SavePartnerClinicAsync" class="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold">
+                        @(editingPartnerId.HasValue ? "Salvar Alterações" : "Cadastrar Clínica")
+                    </button>
+                    @if (editingPartnerId.HasValue)
+                    {
+                        <button @onclick="ResetPartnerForm" class="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">Cancelar</button>
+                    }
+                </div>
+            </div>
+
+            <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-slate-100 font-bold text-sm text-slate-800">
+                    Clínicas Terceiras / Parceiras (@partnerClinics.Count)
+                </div>
+                @if (partnerClinics.Count == 0)
+                {
+                    <div class="p-10 text-center text-sm text-slate-500">Nenhuma clínica parceira cadastrada ainda.</div>
+                }
+                else
+                {
+                    <div class="divide-y divide-slate-100">
+                        @foreach (var c in partnerClinics)
+                        {
+                            <div class="p-4 flex items-center justify-between gap-3 hover:bg-slate-50">
+                                <div>
+                                    <div class="font-bold text-sm text-slate-900 flex items-center gap-2">
+                                        <span>🏥 @c.Name</span>
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700">@c.LinkedPatientsCount paciente(s)</span>
+                                    </div>
+                                    <div class="text-xs text-slate-500 mt-0.5">
+                                        @(string.IsNullOrWhiteSpace(c.Phone) ? "" : $"{c.Phone} • ")@(c.Address ?? "Sem endereço informado")
+                                    </div>
+                                </div>
+                                <div class="flex gap-2">
+                                    <button @onclick="() => EditPartnerClinic(c)" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">Editar</button>
+                                    <button @onclick="() => DeletePartnerClinicAsync(c.Id)" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700">Excluir</button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (activeTab == "closing")
+    {
+        <!-- SPRINT P1: FECHAMENTO CLÍNICO-FINANCEIRO (CLÍNICAS PARCEIRAS + FAMÍLIAS + EVOLUÇÕES) -->
+        <div class="space-y-5">
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col lg:flex-row gap-3 items-end">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1 w-full">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Data Início</label>
+                        <input type="date" @bind="closingStart" class="w-full rounded-lg border-slate-300 text-sm px-2.5 py-2" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Data Fim</label>
+                        <input type="date" @bind="closingEnd" class="w-full rounded-lg border-slate-300 text-sm px-2.5 py-2" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Profissional</label>
+                        <select @bind="closingProfessionalId" class="w-full rounded-lg border-slate-300 text-sm px-2.5 py-2 bg-white">
+                            <option value="">Todos</option>
+                            @foreach (var p in professionals)
+                            {
+                                <option value="@p.UserId">@p.FullName</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Clínica Parceira</label>
+                        <select @bind="closingPartnerClinicId" class="w-full rounded-lg border-slate-300 text-sm px-2.5 py-2 bg-white">
+                            <option value="">Todas (Inclui Particulares)</option>
+                            @foreach (var c in partnerClinics)
+                            {
+                                <option value="@c.Id">@c.Name</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="flex flex-wrap gap-2 w-full lg:w-auto">
+                    <button @onclick="SetClosingThisMonthAsync" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Este Mês</button>
+                    <button @onclick="SetClosingLastMonthAsync" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Mês Anterior</button>
+                    <button @onclick="LoadClosingReportAsync" disabled="@isLoadingClosing" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs disabled:opacity-50">
+                        @(isLoadingClosing ? "Carregando..." : "Gerar Fechamento")
+                    </button>
+                </div>
+            </div>
+
+            @if (isLoadingClosing)
+            {
+                <div class="flex justify-center py-12">
+                    <div class="w-8 h-8 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+                </div>
+            }
+            else if (closingReport != null)
+            {
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div class="bg-white rounded-xl border border-slate-200 p-4">
+                        <span class="text-xs font-semibold text-slate-500">Pacientes no Período</span>
+                        <div class="text-2xl font-bold text-slate-900 mt-1">@closingReport.TotalPatients</div>
+                    </div>
+                    <div class="bg-white rounded-xl border border-slate-200 p-4">
+                        <span class="text-xs font-semibold text-slate-500">Sessões Concluídas</span>
+                        <div class="text-2xl font-bold text-teal-700 mt-1">@closingReport.TotalCompletedSessions</div>
+                    </div>
+                    <div class="bg-white rounded-xl border border-slate-200 p-4">
+                        <span class="text-xs font-semibold text-slate-500">Evoluções Registradas</span>
+                        <div class="text-2xl font-bold text-indigo-700 mt-1">@closingReport.TotalEvolutions</div>
+                    </div>
+                    <div class="bg-white rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+                        <span class="text-xs font-semibold text-emerald-700">Valor Total Concluído</span>
+                        <div class="text-2xl font-bold text-emerald-700 mt-1">R$ @closingReport.TotalValue.ToString("N2")</div>
+                    </div>
+                </div>
+
+                @if (closingReport.Patients.Count == 0)
+                {
+                    <div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+                        Nenhum atendimento encontrado com os filtros selecionados.
+                    </div>
+                }
+                else
+                {
+                    <div class="space-y-3">
+                        @foreach (var pat in closingReport.Patients)
+                        {
+                            var isExpanded = expandedClosingPatients.Contains(pat.PatientId);
+                            <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                                <div class="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="font-bold text-slate-900 text-sm sm:text-base">@pat.PatientName</span>
+                                            @if (!string.IsNullOrWhiteSpace(pat.PartnerClinicName))
+                                            {
+                                                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                    @pat.PartnerClinicName
+                                                </span>
+                                            }
+                                            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700">
+                                                @pat.CompletedSessionsCount sessão(ões)
+                                            </span>
+                                            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+                                                @pat.Evolutions.Count evolução(ões)
+                                            </span>
+                                        </div>
+                                        <div class="text-xs text-slate-500 mt-1">
+                                            Profissional(is): @(pat.ProfessionalNames.Count > 0 ? string.Join(", ", pat.ProfessionalNames) : "Não informado")
+                                            • Total: <strong class="text-slate-800">R$ @pat.TotalValue.ToString("N2")</strong>
+                                            @if (pat.AbsentSessionsCount > 0)
+                                            {
+                                                <span class="text-rose-600 ml-1">• @pat.AbsentSessionsCount falta(s)</span>
+                                            }
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                        <button type="button" @onclick="() => CopyPatientStatementAsync(pat)"
+                                                class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition-colors">
+                                            Copiar Extrato
+                                        </button>
+                                        <button type="button" @onclick="() => SendPatientEvolutionWhatsAppAsync(pat)"
+                                                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors">
+                                            Mensagem WhatsApp
+                                        </button>
+                                        <button type="button" @onclick="() => ToggleClosingPatient(pat.PatientId)"
+                                                class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold">
+                                            @(isExpanded ? "Ocultar detalhes" : "Ver detalhes")
+                                        </button>
+                                    </div>
+                                </div>
+
+                                @if (isExpanded)
+                                {
+                                    <div class="border-t border-slate-100 bg-slate-50/70 p-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                        <div>
+                                            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Dias e Horários Atendidos</h4>
+                                            <div class="space-y-1.5">
+                                                @foreach (var s in pat.Sessions)
+                                                {
+                                                    <div class="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-slate-200/80 text-xs">
+                                                        <div>
+                                                            <span class="font-bold text-slate-800">@s.Start.ToString("dd/MM/yyyy")</span>
+                                                            <span class="text-slate-500 ml-1">@s.Start.ToString("HH:mm") - @s.End.ToString("HH:mm")</span>
+                                                            <span class="text-slate-500 ml-2">@s.ServiceTypeName (@s.ProfessionalName)</span>
+                                                        </div>
+                                                        <div class="flex items-center gap-2">
+                                                            <span class="font-semibold @(s.Status == AppointmentStatus.Completed ? "text-teal-700" : s.Status == AppointmentStatus.Absent ? "text-rose-600" : "text-slate-500")">
+                                                                @(s.Status == AppointmentStatus.Completed ? "Concluído" : s.Status == AppointmentStatus.Absent ? "Falta" : "Agendado")
+                                                            </span>
+                                                            <span class="font-mono text-slate-700">R$ @s.ServicePrice.ToString("N2")</span>
+                                                        </div>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Evoluções Clínicas no Período</h4>
+                                            @if (pat.Evolutions.Count == 0)
+                                            {
+                                                <div class="text-xs text-slate-400 italic bg-white p-3 rounded-lg border border-slate-200/80">
+                                                    Nenhuma evolução registrada neste período.
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <div class="space-y-1.5 max-h-64 overflow-y-auto">
+                                                    @foreach (var ev in pat.Evolutions)
+                                                    {
+                                                        <div class="bg-white px-3 py-2 rounded-lg border border-slate-200/80 text-xs">
+                                                            <div class="font-bold text-indigo-700 mb-0.5">@ev.Date.ToString("dd/MM/yyyy HH:mm")</div>
+                                                            <p class="text-slate-700 whitespace-pre-line">@ev.Content</p>
+                                                        </div>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private string activeTab = "report";
+    private bool isLoading = true;
+    private bool isLoadingClosing = false;
+
+    private List<ServiceTypeDto> serviceTypes = new();
+    private List<PartnerClinicDto> partnerClinics = new();
+    private List<ProfessionalCommissionConfigDto> professionals = new();
+    private HomeCareSettingsDto homeCareSettings = new();
+    private ProfessionalCommissionReportDto? commissionReport;
+    private ClinicalClosingReportDto? closingReport;
+    private HashSet<Guid> expandedClosingPatients = new();
+
+    // Filtros do relatório
+    private DateTime reportStart = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime reportEnd = DateTime.Today;
+    private string reportProfessionalId = "";
+
+    // Filtros do Fechamento Clínico-Financeiro (Sprint P1)
+    private DateTime closingStart = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime closingEnd = DateTime.Today;
+    private string closingProfessionalId = "";
+    private string closingPartnerClinicId = "";
+
+    // Forms
+    private Guid? editingServiceId;
+    private SaveServiceTypeDto serviceForm = new();
+
+    private Guid? editingPartnerId;
+    private SavePartnerClinicDto partnerForm = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        try
+        {
+            serviceTypes = await OperationsService.GetServiceTypesAsync();
+            partnerClinics = await OperationsService.GetPartnerClinicsAsync();
+            professionals = await OperationsService.GetProfessionalsConfigAsync();
+            homeCareSettings = await OperationsService.GetHomeCareSettingsAsync() ?? new();
+            await LoadReportAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar operações: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadReportAsync()
+    {
+        commissionReport = await OperationsService.GetCommissionReportAsync(reportStart, reportEnd, string.IsNullOrWhiteSpace(reportProfessionalId) ? null : reportProfessionalId);
+    }
+
+    private async Task SetReportToday()
+    {
+        reportStart = DateTime.Today;
+        reportEnd = DateTime.Today;
+        await LoadReportAsync();
+    }
+
+    private async Task SetReportThisMonth()
+    {
+        reportStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        reportEnd = DateTime.Today;
+        await LoadReportAsync();
+    }
+
+    private async Task ExportReportCsvAsync()
+    {
+        var bytes = await OperationsService.DownloadCommissionReportCsvAsync(reportStart, reportEnd, string.IsNullOrWhiteSpace(reportProfessionalId) ? null : reportProfessionalId);
+        if (bytes == null)
+        {
+            Snackbar.Add("Não foi possível exportar o CSV.", Severity.Error);
+            return;
+        }
+
+        var base64 = Convert.ToBase64String(bytes);
+        var fileName = $"comissoes_{reportStart:yyyyMMdd}_{reportEnd:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("eval", $"var a=document.createElement('a');a.href='data:text/csv;base64,{base64}';a.download='{fileName}';a.click();");
+    }
+
+    // Serviços
+    private async Task SeedDefaultServicesAsync()
+    {
+        serviceTypes = await OperationsService.SeedDefaultServiceTypesAsync();
+        Snackbar.Add("Serviços padrão carregados!", Severity.Success);
+    }
+
+    private async Task SaveServiceTypeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(serviceForm.Name))
+        {
+            Snackbar.Add("Informe o nome do serviço.", Severity.Warning);
+            return;
+        }
+
+        if (editingServiceId.HasValue)
+            await OperationsService.UpdateServiceTypeAsync(editingServiceId.Value, serviceForm);
+        else
+            await OperationsService.CreateServiceTypeAsync(serviceForm);
+
+        serviceTypes = await OperationsService.GetServiceTypesAsync();
+        ResetServiceForm();
+        Snackbar.Add("Serviço salvo com sucesso!", Severity.Success);
+    }
+
+    private void EditServiceType(ServiceTypeDto s)
+    {
+        editingServiceId = s.Id;
+        serviceForm = new SaveServiceTypeDto
+        {
+            Name = s.Name,
+            DefaultDurationMinutes = s.DefaultDurationMinutes,
+            DefaultPrice = s.DefaultPrice,
+            ColorHex = s.ColorHex,
+            IsHomeCareDefault = s.IsHomeCareDefault,
+            Active = s.Active
+        };
+    }
+
+    private void ResetServiceForm()
+    {
+        editingServiceId = null;
+        serviceForm = new SaveServiceTypeDto();
+    }
+
+    private async Task DeleteServiceTypeAsync(Guid id)
+    {
+        if (await OperationsService.DeleteServiceTypeAsync(id))
+        {
+            serviceTypes = await OperationsService.GetServiceTypesAsync();
+            Snackbar.Add("Serviço excluído.", Severity.Info);
+        }
+    }
+
+    // Comissões & Home Care
+    private async Task SaveProfessionalCommissionAsync(ProfessionalCommissionConfigDto p)
+    {
+        var updated = await OperationsService.UpdateProfessionalCommissionAsync(p.UserId, new UpdateProfessionalCommissionDto
+        {
+            CommissionType = p.CommissionType,
+            CommissionValue = p.CommissionValue,
+            AgendaColor = p.AgendaColor
+        });
+        if (updated != null)
+            Snackbar.Add($"Regra de {p.FullName} salva!", Severity.Success);
+        else
+            Snackbar.Add("Erro ao salvar regra de comissão.", Severity.Error);
+    }
+
+    private async Task SaveHomeCareSettingsAsync()
+    {
+        var updated = await OperationsService.UpdateHomeCareSettingsAsync(homeCareSettings);
+        if (updated != null)
+        {
+            homeCareSettings = updated;
+            Snackbar.Add("Tarifas Home Care salvas!", Severity.Success);
+        }
+    }
+
+    // Clínicas Parceiras
+    private async Task SavePartnerClinicAsync()
+    {
+        if (string.IsNullOrWhiteSpace(partnerForm.Name))
+        {
+            Snackbar.Add("Informe o nome da clínica parceira.", Severity.Warning);
+            return;
+        }
+
+        if (editingPartnerId.HasValue)
+            await OperationsService.UpdatePartnerClinicAsync(editingPartnerId.Value, partnerForm);
+        else
+            await OperationsService.CreatePartnerClinicAsync(partnerForm);
+
+        partnerClinics = await OperationsService.GetPartnerClinicsAsync();
+        ResetPartnerForm();
+        Snackbar.Add("Clínica parceira salva!", Severity.Success);
+    }
+
+    private void EditPartnerClinic(PartnerClinicDto c)
+    {
+        editingPartnerId = c.Id;
+        partnerForm = new SavePartnerClinicDto
+        {
+            Name = c.Name,
+            Phone = c.Phone,
+            Address = c.Address,
+            Notes = c.Notes,
+            Active = c.Active
+        };
+    }
+
+    private void ResetPartnerForm()
+    {
+        editingPartnerId = null;
+        partnerForm = new SavePartnerClinicDto();
+    }
+
+    private async Task DeletePartnerClinicAsync(Guid id)
+    {
+        if (await OperationsService.DeletePartnerClinicAsync(id))
+        {
+            partnerClinics = await OperationsService.GetPartnerClinicsAsync();
+            Snackbar.Add("Clínica parceira excluída.", Severity.Info);
+        }
+    }
+
+    // SPRINT P1: Fechamento Clínico-Financeiro (Extratos + Mensagem WhatsApp)
+    private async Task LoadClosingReportAsync()
+    {
+        isLoadingClosing = true;
+        try
+        {
+            Guid? partnerId = Guid.TryParse(closingPartnerClinicId, out var parsed) ? parsed : null;
+            closingReport = await OperationsService.GetClinicalClosingReportAsync(
+                closingStart,
+                closingEnd,
+                string.IsNullOrWhiteSpace(closingProfessionalId) ? null : closingProfessionalId,
+                partnerId);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar fechamento: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoadingClosing = false;
+        }
+    }
+
+    private async Task SetClosingThisMonthAsync()
+    {
+        closingStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        closingEnd = DateTime.Today;
+        await LoadClosingReportAsync();
+    }
+
+    private async Task SetClosingLastMonthAsync()
+    {
+        var firstCurrent = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        closingStart = firstCurrent.AddMonths(-1);
+        closingEnd = firstCurrent.AddDays(-1);
+        await LoadClosingReportAsync();
+    }
+
+    private void ToggleClosingPatient(Guid patientId)
+    {
+        if (!expandedClosingPatients.Add(patientId))
+            expandedClosingPatients.Remove(patientId);
+    }
+
+    private async Task CopyPatientStatementAsync(PatientClosingSummaryDto pat)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"EXTRATO DE ATENDIMENTOS ({closingStart:dd/MM/yyyy} a {closingEnd:dd/MM/yyyy})");
+        sb.AppendLine($"Paciente: {pat.PatientName}");
+        if (!string.IsNullOrWhiteSpace(pat.PartnerClinicName))
+            sb.AppendLine($"Clínica Parceira: {pat.PartnerClinicName}");
+        sb.AppendLine($"Profissional(is): {string.Join(", ", pat.ProfessionalNames)}");
+        sb.AppendLine();
+        sb.AppendLine("Dias e Horários Atendidos:");
+        foreach (var s in pat.Sessions.Where(x => x.Status == AppointmentStatus.Completed))
+        {
+            sb.AppendLine($"- {s.Start:dd/MM/yyyy} das {s.Start:HH:mm} às {s.End:HH:mm} | {s.ServiceTypeName} ({s.ProfessionalName}) — R$ {s.ServicePrice:N2}");
+        }
+        sb.AppendLine();
+        sb.AppendLine($"Total de sessões concluídas: {pat.CompletedSessionsCount}");
+        sb.AppendLine($"Valor total do período: R$ {pat.TotalValue:N2}");
+
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", sb.ToString());
+        Snackbar.Add($"Extrato de {pat.PatientName} copiado!", Severity.Success);
+    }
+
+    private async Task SendPatientEvolutionWhatsAppAsync(PatientClosingSummaryDto pat)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"Olá! Segue o resumo dos atendimentos de *{pat.PatientName}* no período de {closingStart:dd/MM/yyyy} a {closingEnd:dd/MM/yyyy}:");
+        sb.AppendLine();
+        sb.AppendLine($"*Sessões realizadas ({pat.CompletedSessionsCount}):*");
+        foreach (var s in pat.Sessions.Where(x => x.Status == AppointmentStatus.Completed))
+        {
+            sb.AppendLine($"• {s.Start:dd/MM} às {s.Start:HH:mm} ({s.ServiceTypeName})");
+        }
+
+        if (pat.Evolutions.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("*Resumo da Evolução Clínica:*");
+            foreach (var ev in pat.Evolutions.TakeLast(5))
+            {
+                var snippet = ev.Content.Length > 180 ? ev.Content[..180].Trim() + "..." : ev.Content.Trim();
+                sb.AppendLine($"• {ev.Date:dd/MM}: {snippet}");
+            }
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("Qualquer dúvida, estamos à disposição!");
+
+        var message = sb.ToString();
+        var digits = new string((pat.PatientPhone ?? "").Where(char.IsDigit).ToArray());
+        if (digits.Length >= 10)
+        {
+            if (!digits.StartsWith("55")) digits = "55" + digits;
+            var url = $"https://wa.me/{digits}?text={Uri.EscapeDataString(message)}";
+            await JS.InvokeVoidAsync("open", url, "_blank");
+        }
+        else
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", message);
+            Snackbar.Add("Paciente sem telefone válido. Mensagem copiada para a área de transferência!", Severity.Info);
+        }
+    }
+}

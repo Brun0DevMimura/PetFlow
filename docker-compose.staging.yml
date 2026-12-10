@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  api:
+    image: ${DOCKER_USER}/petflow-api:v13
+    build:
+      context: .
+      dockerfile: src/PetFlow.Api/Dockerfile
+    container_name: petflow-api-staging
+    restart: always
+    environment:
+      - TZ=America/Sao_Paulo
+      - ASPNETCORE_ENVIRONMENT=Staging
+      - DatabaseProvider=MySql
+      - ConnectionStrings__MySqlConnection=${DB_CONNECTION_STRING}
+      - Jwt__Key=${JWT_KEY}
+      - Jwt__Issuer=${JWT_ISSUER}
+      - Jwt__Audience=${JWT_AUDIENCE}
+      - FrontendUrl=${FRONTEND_URL}
+      - AiCopilot__ModelName=${AI_COPILOT_MODEL:-gemini-flash-latest}
+      - AiCopilot__ApiKey=${AI_COPILOT_API_KEY}
+      # Adicione outras variáveis necessárias aqui
+    ports:
+      - "8080:8080"
+    networks:
+      - petflow-network
+
+  web:
+    image: petflow-web:staging
+    build:
+      context: .
+      dockerfile: src/PetFlow.Blazor/Dockerfile
+    container_name: petflow-web-staging
+    restart: always
+    environment:
+      - API_BASE_URL=${API_BASE_URL}
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+    networks:
+      - petflow-network
+
+networks:
+  petflow-network:
+    driver: bridge

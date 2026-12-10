@@ -1,0 +1,185 @@
+@page "/finance/plans/new"
+@page "/finance/plans/edit/{Id:guid}"
+@using PetFlow.Shared.DTOs.Plans
+@using PetFlow.Blazor.Components.UI
+@inject IPlanService PlanService
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+
+<PageTitle>@(IsEdit ? "Editar Plano" : "Novo Plano")</PageTitle>
+
+<div class="max-w-2xl mx-auto p-4 sm:p-6 pb-24 md:pb-8">
+    <div class="mb-4">
+        <a href="finance?tab=plans" class="inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-blue-600 transition-colors">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+            Voltar para Cadastro de Planos
+        </a>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 sm:p-8">
+        <div class="flex items-center justify-between mb-6 pb-4 border-b border-gray-100">
+            <div>
+                <h2 class="text-xl sm:text-2xl font-bold text-gray-900">@(IsEdit ? "Editar Plano" : "Novo Plano Financeiro")</h2>
+                <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Configure valores, modalidade e quantidade padrão de sessões</p>
+            </div>
+            <span class="px-3 py-1 rounded-full text-xs font-bold @(model.Active ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600")">
+                @(model.Active ? "Ativo" : "Inativo")
+            </span>
+        </div>
+        
+        <EditForm Model="model" OnValidSubmit="Save">
+            <DataAnnotationsValidator />
+            
+            <div class="space-y-5">
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Nome do Plano *</label>
+                    <InputText @bind-Value="model.Name" class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" placeholder="Ex: Pilates Mensal 2x na Semana" />
+                    <ValidationMessage For="@(() => model.Name)" class="text-red-500 text-xs mt-1" />
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Modalidade do Plano</label>
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <button type="button" @onclick='() => model.Type = "Monthly"'
+                                class="p-3 rounded-xl border text-left transition-all cursor-pointer @(model.Type == "Monthly" ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-500" : "border-gray-200 hover:bg-gray-50")">
+                            <div class="text-xs sm:text-sm font-bold @(model.Type == "Monthly" ? "text-blue-700" : "text-gray-800")">📅 Mensal</div>
+                            <div class="text-[10px] text-gray-500 mt-0.5">Cobrança recorrente todo mês</div>
+                        </button>
+                        <button type="button" @onclick='() => model.Type = "Package"'
+                                class="p-3 rounded-xl border text-left transition-all cursor-pointer @(model.Type == "Package" ? "border-purple-600 bg-purple-50/70 ring-1 ring-purple-500" : "border-gray-200 hover:bg-gray-50")">
+                            <div class="text-xs sm:text-sm font-bold @(model.Type == "Package" ? "text-purple-700" : "text-gray-800")">📦 Pacote</div>
+                            <div class="text-[10px] text-gray-500 mt-0.5">Pacote fechado de sessões</div>
+                        </button>
+                        <button type="button" @onclick='() => { model.Type = "Single"; model.DefaultSessionsCount = 1; }'
+                                class="p-3 rounded-xl border text-left transition-all cursor-pointer @(model.Type == "Single" ? "border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-500" : "border-gray-200 hover:bg-gray-50")">
+                            <div class="text-xs sm:text-sm font-bold @(model.Type == "Single" ? "text-emerald-700" : "text-gray-800")">⚡ Sessão Única</div>
+                            <div class="text-[10px] text-gray-500 mt-0.5">Atendimento avulso / avaliação</div>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Valor Padrão (R$) *</label>
+                        <div class="relative">
+                            <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 font-semibold text-sm">R$</span>
+                            <InputNumber @bind-Value="model.Price" step="0.01" class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm font-bold" placeholder="0,00" />
+                        </div>
+                        <ValidationMessage For="@(() => model.Price)" class="text-red-500 text-xs mt-1" />
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                            @(model.Type == "Package" ? "Total de Sessões do Pacote" : "Sessões por Mês (Opcional)")
+                        </label>
+                        <InputNumber @bind-Value="model.DefaultSessionsCount" class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" placeholder="Ex: 8" />
+                        <p class="text-[11px] text-gray-400 mt-1">
+                            @(model.Type == "Monthly" ? "Ex: 4 (1x/sem), 8 (2x/sem), 12 (3x/sem)." : model.Type == "Package" ? "Quantidade de sessões que o aluno terá direito." : "Para sessão avulsa, o padrão é 1 sessão.")
+                        </p>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Descrição / Observações</label>
+                    <InputTextArea @bind-Value="model.Description" class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none h-24 text-sm" placeholder="Regras de reposição, duração da aula, benefícios inclusos..." />
+                    <ValidationMessage For="@(() => model.Description)" class="text-red-500 text-xs mt-1" />
+                </div>
+
+                <div class="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-200">
+                    <div>
+                        <div class="text-sm font-bold text-gray-800">Plano Ativo para Novas Matrículas</div>
+                        <div class="text-xs text-gray-500">Desative caso não queira mais exibir este plano ao vincular novos alunos.</div>
+                    </div>
+                    <input type="checkbox" @bind="model.Active" class="w-5 h-5 text-blue-600 rounded border-gray-300 focus:ring-blue-500 cursor-pointer" />
+                </div>
+            </div>
+
+            <div class="mt-8 pt-4 border-t border-gray-100 flex justify-end gap-3">
+                <a href="finance?tab=plans" class="px-5 py-2.5 border border-gray-300 rounded-xl text-gray-700 font-semibold text-sm hover:bg-gray-50 transition-colors">Cancelar</a>
+                <button type="submit" disabled="@isSaving" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl transition-colors shadow-sm disabled:opacity-50 cursor-pointer">
+                    @(isSaving ? "Salvando..." : (IsEdit ? "Salvar Alterações" : "Criar Plano"))
+                </button>
+            </div>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private CreatePlanDto model = new() { Active = true, Type = "Monthly" };
+    private bool IsEdit => Id.HasValue;
+    private bool isSaving = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (IsEdit)
+        {
+            try
+            {
+                var plan = await PlanService.GetByIdAsync(Id!.Value);
+                if (plan != null)
+                {
+                    model = new CreatePlanDto
+                    {
+                        Name = plan.Name,
+                        Price = plan.Price,
+                        Description = plan.Description,
+                        Type = plan.Type,
+                        DefaultSessionsCount = plan.DefaultSessionsCount,
+                        Active = plan.Active
+                    };
+                }
+                else
+                {
+                    Snackbar.Add("Plano não encontrado", Severity.Error);
+                    NavigationManager.NavigateTo("finance?tab=plans");
+                }
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Erro ao carregar plano: {ex.Message}", Severity.Error);
+                NavigationManager.NavigateTo("finance?tab=plans");
+            }
+        }
+    }
+
+    private async Task Save()
+    {
+        isSaving = true;
+        try
+        {
+            if (IsEdit)
+            {
+                var updateDto = new UpdatePlanDto
+                {
+                    Id = Id!.Value,
+                    Name = model.Name,
+                    Price = model.Price,
+                    Description = model.Description,
+                    Type = model.Type,
+                    DefaultSessionsCount = model.DefaultSessionsCount,
+                    Active = model.Active
+                };
+                await PlanService.UpdateAsync(updateDto);
+                Snackbar.Add("Plano atualizado com sucesso!", Severity.Success);
+            }
+            else
+            {
+                await PlanService.CreateAsync(model);
+                Snackbar.Add("Plano criado com sucesso!", Severity.Success);
+            }
+            NavigationManager.NavigateTo("finance?tab=plans");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

@@ -1,0 +1,2564 @@
+@page "/super-admin"
+@using PetFlow.Blazor.Services
+@using PetFlow.Blazor.Components.SuperAdmin
+@using PetFlow.Shared.Constants
+@using PetFlow.Shared.DTOs.Common
+@using PetFlow.Shared.DTOs.Audit
+@using PetFlow.Shared.DTOs.System
+@using PetFlow.Shared.DTOs.Compliance
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "SuperAdmin")]
+@inject IAuthService AuthService
+@inject HttpClient Http
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+@inject IJSRuntime JSRuntime
+
+<div class="p-3 sm:p-6 pb-24 md:pb-8 max-w-7xl 2xl:max-w-[1600px] mx-auto space-y-6">
+    @* Cabeçalho Principal *@
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div>
+            <div class="flex items-center gap-3">
+                <h1 class="text-2xl font-black text-slate-800 tracking-tight">Central do Super Admin</h1>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                    SaaS v3.0
+                </span>
+            </div>
+            <p class="text-slate-500 text-sm mt-0.5">Governança global, auditoria forense e observabilidade em tempo real</p>
+        </div>
+        <div class="bg-indigo-50 border border-indigo-200/60 text-indigo-700 px-4 py-2 rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-xs">
+            <svg class="w-4 h-4 text-indigo-600 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-16.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+            </svg>
+            Acesso Master Ativo
+        </div>
+    </div>
+
+    @* Telemetria & Monitor de Saúde do Servidor & MySQL (ADM-09 / TH2-18) *@
+    <ServerTelemetryWidget Telemetry="_telemetry" IsLoading="_isLoadingTelemetry" OnRefresh="LoadTelemetry" />
+
+    @* Abas Fixas (Sticky — TH2-21) *@
+    <div class="sticky top-[54px] sm:top-[60px] z-20 -mx-3 px-3 sm:mx-0 sm:px-0 py-1 bg-slate-50/95 backdrop-blur-sm flex gap-2 sm:gap-3 border-b border-slate-200 overflow-x-auto pb-px scrollbar-none">
+        <button @onclick='() => SwitchTab("studios")' class='px-4 py-2.5 font-semibold text-sm transition-all whitespace-nowrap border-b-2 flex items-center gap-2 cursor-pointer @(_currentTab == "studios" ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700")'>
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+            Estúdios
+        </button>
+        <button @onclick='() => SwitchTab("billing")' class='px-4 py-2.5 font-semibold text-sm transition-all whitespace-nowrap border-b-2 flex items-center gap-2 cursor-pointer @(_currentTab == "billing" ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700")'>
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+            Assinaturas &amp; Receita
+            @if (_saasOverview != null && _saasOverview.ChurnRiskCount > 0)
+            {
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 animate-pulse">
+                    @_saasOverview.ChurnRiskCount risco
+                </span>
+            }
+        </button>
+        <button @onclick='() => SwitchTab("bugs")' class='px-4 py-2.5 font-semibold text-sm transition-all whitespace-nowrap border-b-2 flex items-center gap-2 cursor-pointer @(_currentTab == "bugs" ? "border-amber-600 text-amber-700" : "border-transparent text-slate-500 hover:text-slate-700")'>
+            <span>🛠️ Fila de Problemas</span>
+            @if (_bugReports.Count(b => b.Status != "Resolvido") > 0)
+            {
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                    @_bugReports.Count(b => b.Status != "Resolvido")
+                </span>
+            }
+        </button>
+        <button @onclick='() => SwitchTab("logs")' class='px-4 py-2.5 font-semibold text-sm transition-all whitespace-nowrap border-b-2 flex items-center gap-2 cursor-pointer @(_currentTab == "logs" ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700")'>
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+            Auditoria
+            @if (_pagedAuditLogs != null && _pagedAuditLogs.TotalCount > 0)
+            {
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">
+                    @_pagedAuditLogs.TotalCount
+                </span>
+            }
+        </button>
+        <button @onclick='() => SwitchTab("errors")' class='px-4 py-2.5 font-semibold text-sm transition-all whitespace-nowrap border-b-2 flex items-center gap-2 cursor-pointer @(_currentTab == "errors" ? "border-rose-600 text-rose-600" : "border-transparent text-slate-500 hover:text-slate-700")'>
+            <svg class="w-4 h-4 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+            <span>Central de Erros</span>
+            @if (_exceptionSummary?.Last24HoursCount > 0)
+            {
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 animate-pulse">
+                    @_exceptionSummary.Last24HoursCount 24h
+                </span>
+            }
+        </button>
+        <button @onclick='() => SwitchTab("notifications")' class='px-4 py-2.5 font-semibold text-sm transition-all whitespace-nowrap border-b-2 flex items-center gap-2 cursor-pointer @(_currentTab == "notifications" ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700")'>
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.167H3.3a1.598 1.598 0 01-1.558-2.43l1.209-1.961a1.598 1.598 0 011.558-.83h1.29l2.147-6.167a1.76 1.76 0 013.417.592z" /></svg>
+            Mensagens &amp; Avisos
+        </button>
+        <button @onclick='() => SwitchTab("security")' class='px-4 py-2.5 font-semibold text-sm transition-all whitespace-nowrap border-b-2 flex items-center gap-2 cursor-pointer @(_currentTab == "security" ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700")'>
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
+            Segurança
+        </button>
+    </div>
+
+    @* ABA 1: ESTÚDIOS (ADM-14, ADM-15, ADM-17) *@
+    @if (_currentTab == "studios")
+    {
+        @if (_tenants == null)
+        {
+            <div class="flex justify-center py-16">
+                <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600"></div>
+            </div>
+        }
+        else
+        {
+            <div class="space-y-4">
+                @* Barra de Busca Instantânea & Chips Táteis de Filtro (ADM-17) *@
+                <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-100 shadow-xs space-y-3">
+                    <div class="relative">
+                        <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                        </div>
+                        <input type="text" 
+                               @bind="_studioSearch" 
+                               @bind:event="oninput" 
+                               placeholder="Buscar estúdio por nome, e-mail, telefone, CNPJ..." 
+                               class="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-10 pr-10 py-2.5 text-xs sm:text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all placeholder:text-slate-400" />
+                        @if (!string.IsNullOrWhiteSpace(_studioSearch))
+                        {
+                            <button @onclick='() => _studioSearch = ""' class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                        }
+                    </div>
+
+                    @* Chips Táteis Deslizantes no Smartphone (ADM-17) *@
+                    <div class="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs">
+                        <button @onclick='() => _studioFilter = "all"' 
+                                class='px-3.5 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer @(_studioFilter == "all" ? "bg-indigo-600 text-white shadow-2xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")'>
+                            <span>Todos</span>
+                            <span class='px-1.5 py-0.2 rounded-full text-[10px] @(_studioFilter == "all" ? "bg-white/20 text-white" : "bg-white text-slate-600")'>
+                                @_tenants.Count
+                            </span>
+                        </button>
+
+                        <button @onclick='() => _studioFilter = "active"' 
+                                class='px-3.5 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer @(_studioFilter == "active" ? "bg-emerald-600 text-white shadow-2xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")'>
+                            <span>Ativos</span>
+                            <span class='px-1.5 py-0.2 rounded-full text-[10px] @(_studioFilter == "active" ? "bg-white/20 text-white" : "bg-white text-slate-600")'>
+                                @_tenants.Count(t => t.Active && !t.IsInQuarantine)
+                            </span>
+                        </button>
+
+                        <button @onclick='() => _studioFilter = "quarantine"' 
+                                class='px-3.5 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer @(_studioFilter == "quarantine" ? "bg-amber-600 text-white shadow-2xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")'>
+                            <span>⚠️ Quarentena</span>
+                            <span class='px-1.5 py-0.2 rounded-full text-[10px] @(_studioFilter == "quarantine" ? "bg-white/20 text-white" : "bg-white text-slate-600")'>
+                                @_tenants.Count(t => t.IsInQuarantine)
+                            </span>
+                        </button>
+
+                        <button @onclick='() => _studioFilter = "trial"' 
+                                class='px-3.5 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer @(_studioFilter == "trial" ? "bg-blue-600 text-white shadow-2xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")'>
+                            <span>Trial</span>
+                            <span class='px-1.5 py-0.2 rounded-full text-[10px] @(_studioFilter == "trial" ? "bg-white/20 text-white" : "bg-white text-slate-600")'>
+                                @_tenants.Count(t => t.SubscriptionPlan == SubscriptionPlans.Trial)
+                            </span>
+                        </button>
+
+                        <button @onclick='() => _studioFilter = "overdue"' 
+                                class='px-3.5 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer @(_studioFilter == "overdue" ? "bg-rose-600 text-white shadow-2xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200")'>
+                            <span>Vencidos / Atraso</span>
+                            <span class='px-1.5 py-0.2 rounded-full text-[10px] @(_studioFilter == "overdue" ? "bg-white/20 text-white" : "bg-white text-slate-600")'>
+                                @_tenants.Count(t => t.SubscriptionDueDate.HasValue && t.SubscriptionDueDate.Value.Date < DateTime.Today)
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                @* Grid de Cards Mobile-First (ADM-14) *@
+                @{ var filtered = GetFilteredTenants().ToList(); }
+                @if (!filtered.Any())
+                {
+                    <div class="text-center py-16 bg-white rounded-3xl border border-slate-100 p-8 space-y-2">
+                        <svg class="w-10 h-10 mx-auto text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+                        <p class="text-sm font-semibold text-slate-700">Nenhum estúdio encontrado para este filtro.</p>
+                        <p class="text-xs text-slate-400">Tente ajustar a busca ou clique no chip "Todos".</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                        @foreach (var tenant in filtered)
+                        {
+                            <div class="bg-white rounded-3xl shadow-xs border border-slate-100 p-5 sm:p-6 hover:shadow-md transition-all flex flex-col justify-between">
+                                <div>
+                                    <div class="flex justify-between items-start mb-3">
+                                        <div class="flex items-center gap-3 truncate">
+                                            <div class="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-black text-base shrink-0 shadow-2xs">
+                                                @(string.IsNullOrWhiteSpace(tenant.Name) ? "E" : tenant.Name.Substring(0, 1).ToUpper())
+                                            </div>
+                                            <div class="truncate">
+                                                <h3 class="font-bold text-slate-800 text-base truncate cursor-pointer hover:text-indigo-600 transition-colors" 
+                                                    @onclick="() => FilterByTenantInLogs(tenant.Id)" 
+                                                    title="Ver logs desta clínica">
+                                                    @tenant.Name
+                                                </h3>
+                                                <p class="text-slate-400 text-[11px] font-mono truncate">ID: @tenant.Id.ToString().Substring(0, 8)...</p>
+                                            </div>
+                                        </div>
+
+                                        <div class="flex flex-col items-end gap-1 shrink-0">
+                                            @if (tenant.IsInQuarantine)
+                                            {
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 animate-pulse">
+                                                    ⚠️ Quarentena
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold @(tenant.Active ? "bg-emerald-50 text-emerald-700 border border-emerald-200/50" : "bg-rose-50 text-rose-700 border border-rose-200/50")">
+                                                    @(tenant.Active ? "Ativo" : "Inativo")
+                                                </span>
+                                            }
+                                            <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">@tenant.SubscriptionPlan</span>
+                                        </div>
+                                    </div>
+
+                                    @* Contato Rápido e WhatsApp (ADM-15) *@
+                                    @if (!string.IsNullOrWhiteSpace(tenant.Phone) || !string.IsNullOrWhiteSpace(tenant.Email))
+                                    {
+                                        <div class="mb-3 flex items-center justify-between text-xs text-slate-500 bg-slate-50/70 p-2.5 rounded-xl border border-slate-100">
+                                            <div class="truncate text-[11px] text-slate-600">
+                                                @if (!string.IsNullOrWhiteSpace(tenant.Phone))
+                                                {
+                                                    <span class="font-mono">📱 @tenant.Phone</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="truncate">✉️ @tenant.Email</span>
+                                                }
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(tenant.Phone))
+                                            {
+                                                <button @onclick="() => OpenWhatsAppDirect(tenant)" 
+                                                        class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+                                                        title="Conversar no WhatsApp">
+                                                    <svg class="w-3.5 h-3.5 text-emerald-600" fill="currentColor" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+                                                    WhatsApp
+                                                </button>
+                                            }
+                                        </div>
+                                    }
+
+                                    @if (tenant.IsInQuarantine)
+                                    {
+                                        <div class="mb-3 bg-amber-50/80 border border-amber-200 p-2.5 rounded-xl text-xs text-amber-900 space-y-0.5">
+                                            <div class="font-bold flex items-center gap-1.5 text-[11px]">
+                                                <svg class="w-3.5 h-3.5 text-amber-700" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                                                Expurgo: @(tenant.ScheduledDeletionDate?.ToString("dd/MM/yyyy") ?? "-")
+                                            </div>
+                                            <div class="text-[10px] text-amber-800 truncate" title="@tenant.QuarantineReason">
+                                                Motivo: @(string.IsNullOrWhiteSpace(tenant.QuarantineReason) ? "Não informado" : tenant.QuarantineReason)
+                                            </div>
+                                        </div>
+                                    }
+
+                                    <div class="space-y-1.5 mb-4 text-xs text-slate-600 bg-slate-50/60 p-3 rounded-2xl border border-slate-100">
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-slate-400">Vencimento:</span>
+                                            <span class="font-semibold text-slate-700">@(tenant.SubscriptionDueDate?.ToString("dd/MM/yyyy") ?? "-")</span>
+                                        </div>
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-slate-400">Valor Mensal:</span>
+                                            <span class="font-bold text-slate-800">R$ @(tenant.CustomSubscriptionPrice?.ToString("N2") ?? "0,00")</span>
+                                        </div>
+                                        <!-- TH2-19: Métricas de uso real da clínica -->
+                                        <div class="pt-1.5 mt-1.5 border-t border-slate-200/70 grid grid-cols-2 gap-2">
+                                            <div class="bg-white rounded-xl px-2.5 py-1.5 border border-slate-100">
+                                                <div class="text-[10px] text-slate-400">Agendamentos</div>
+                                                <div class="font-extrabold text-slate-800">@tenant.AppointmentsCount</div>
+                                            </div>
+                                            <div class="bg-white rounded-xl px-2.5 py-1.5 border border-slate-100">
+                                                <div class="text-[10px] text-slate-400">Pacientes Ativos</div>
+                                                <div class="font-extrabold text-indigo-700">@tenant.ActivePatientsCount</div>
+                                            </div>
+                                        </div>
+                                        <div class="flex items-center justify-between pt-1 text-[11px]">
+                                            <span class="text-slate-400">Última utilização:</span>
+                                            <span class="font-semibold @(tenant.LastActivityAt.HasValue && (DateTime.UtcNow - tenant.LastActivityAt.Value).TotalDays <= 7 ? "text-emerald-700" : "text-amber-700")">
+                                                @(tenant.LastActivityAt.HasValue ? tenant.LastActivityAt.Value.ToLocalTime().ToString("dd/MM/yy HH:mm") : "Sem atividade")
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="space-y-2 pt-2 border-t border-slate-100">
+                                    <div class="flex gap-2">
+                                        @* Botão Ações Rápidas (Abre Bottom Sheet tátil - ADM-14) *@
+                                        <button @onclick="() => OpenBottomSheet(tenant)" 
+                                                class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer">
+                                            <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+                                            ⚡ Ações
+                                        </button>
+
+                                        @* Botão Suporte Direto (Impersonate) *@
+                                        <button @onclick="() => Impersonate(tenant)" 
+                                                disabled="@(_isProcessing && _processingId == tenant.Id)"
+                                                class="flex-[1.3] bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl text-xs font-bold transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5 shadow-xs shadow-indigo-100 cursor-pointer">
+                                            @if (_isProcessing && _processingId == tenant.Id)
+                                            {
+                                                <div class="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white/30 border-t-white"></div>
+                                            }
+                                            else
+                                            {
+                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" /></svg>
+                                            }
+                                            Suporte
+                                        </button>
+                                    </div>
+
+                                    @* Linha Secundária: Quarentena e Exclusão *@
+                                    @if (tenant.IsInQuarantine)
+                                    {
+                                        <div class="flex gap-2">
+                                            <button @onclick="() => Unquarantine(tenant)" 
+                                                    disabled="@_isProcessing"
+                                                    class="flex-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 py-2 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer">
+                                                <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                                                Restaurar
+                                            </button>
+                                            <button @onclick="() => OpenHardDeleteModal(tenant)" 
+                                                    disabled="@_isProcessing"
+                                                    class="flex-1 bg-rose-600 hover:bg-rose-700 text-white py-2 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1 shadow-2xs cursor-pointer">
+                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                Excluir (Passo 2)
+                                            </button>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    }
+
+    @* ABA DE BILLING & MÉTRICAS SAAS (ADM-04, ADM-06, ADM-12, ADM-13) *@
+    else if (_currentTab == "billing")
+    {
+        <SaaSBillingTab Overview="_saasOverview"
+                        Studios="_saasStudios"
+                        IsLoading="_isLoadingSaaS"
+                        IsExportingCsv="_isExportingCsv"
+                        OnExportCsv="ExportSaaSCsv"
+                        OnEditBilling="OpenBillingModal"
+                        OnWhatsAppUpsell="OpenWhatsAppUpsell"
+                        OnWhatsAppBillingAlert="OpenWhatsAppBillingAlert" />
+    }
+
+    @* ABA DE FILA DE PROBLEMAS REPORTADOS (P6 / TH2-24 — Exclusivo SuperAdmin) *@
+    else if (_currentTab == "bugs")
+    {
+        <div class="bg-white rounded-3xl shadow-xs border border-slate-100 p-5 sm:p-6 space-y-5">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div>
+                    <h2 class="font-bold text-slate-800 text-lg">🛠️ Fila de Problemas Reportados</h2>
+                    <p class="text-xs text-slate-500">Ordenado por prioridade (Crítico → Alto → Médio → Baixo). Visível exclusivamente no Painel Master.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <select @bind="_bugStatusFilter" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700">
+                        <option value="open">Abertos &amp; Em Análise</option>
+                        <option value="all">Todos os Reportes</option>
+                        <option value="Resolvido">Apenas Resolvidos</option>
+                    </select>
+                    <button type="button" @onclick="LoadBugReportsSafe" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">
+                        Atualizar
+                    </button>
+                </div>
+            </div>
+
+            @{
+                var filteredBugs = _bugReports.Where(b => _bugStatusFilter switch
+                {
+                    "open" => b.Status != "Resolvido",
+                    "Resolvido" => b.Status == "Resolvido",
+                    _ => true
+                }).ToList();
+            }
+
+            @if (_isLoadingBugs)
+            {
+                <div class="flex justify-center py-12"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-amber-600"></div></div>
+            }
+            else if (!filteredBugs.Any())
+            {
+                <div class="text-center py-14 text-slate-400 text-sm">
+                    Nenhum reporte encontrado para este filtro. 🎉
+                </div>
+            }
+            else
+            {
+                <div class="space-y-3">
+                    @foreach (var bug in filteredBugs)
+                    {
+                        var sevClass = bug.Severity switch
+                        {
+                            "Critico" => "bg-rose-100 text-rose-800 border-rose-200",
+                            "Alto" => "bg-orange-100 text-orange-800 border-orange-200",
+                            "Medio" => "bg-amber-100 text-amber-800 border-amber-200",
+                            _ => "bg-slate-100 text-slate-700 border-slate-200"
+                        };
+                        var stClass = bug.Status switch
+                        {
+                            "Resolvido" => "bg-emerald-100 text-emerald-800",
+                            "EmAnalise" => "bg-blue-100 text-blue-800",
+                            _ => "bg-amber-50 text-amber-700 border border-amber-200"
+                        };
+                        <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2.5">
+                            <div class="flex flex-wrap items-start justify-between gap-2">
+                                <div class="space-y-1">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border @sevClass">@bug.Severity</span>
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @stClass">@bug.Status</span>
+                                        <span class="text-[11px] font-bold text-indigo-700">🏥 @bug.TenantName</span>
+                                        <span class="text-[11px] text-slate-400">• @bug.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                    </div>
+                                    <h3 class="font-bold text-slate-900 text-sm">@bug.Title</h3>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    @if (bug.Status != "EmAnalise" && bug.Status != "Resolvido")
+                                    {
+                                        <button type="button" @onclick='() => UpdateBugStatusAsync(bug, "EmAnalise")'
+                                                class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer">
+                                            Em Análise
+                                        </button>
+                                    }
+                                    @if (bug.Status != "Resolvido")
+                                    {
+                                        <button type="button" @onclick='() => UpdateBugStatusAsync(bug, "Resolvido")'
+                                                class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                                            ✓ Resolver
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" @onclick='() => UpdateBugStatusAsync(bug, "Aberto")'
+                                                class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">
+                                            Reabrir
+                                        </button>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(bug.UserPhone))
+                                    {
+                                        <a href="@FormatWhatsAppUrl(bug.UserPhone, $"Olá {bug.UserName}, recebemos seu reporte '{bug.Title}' no PetFlow e já estamos verificando!")"
+                                           target="_blank"
+                                           class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold no-underline">
+                                            WhatsApp
+                                        </a>
+                                    }
+                                </div>
+                            </div>
+                            <p class="text-xs text-slate-700 whitespace-pre-wrap bg-white p-3 rounded-xl border border-slate-100">@bug.Description</p>
+                            <div class="flex flex-wrap gap-3 text-[11px] text-slate-500">
+                                <span>👤 @bug.UserName (@bug.UserEmail)</span>
+                                @if (!string.IsNullOrWhiteSpace(bug.CurrentRoute))
+                                {
+                                    <span class="font-mono">📍 Rota: @bug.CurrentRoute</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(bug.DeviceInfo))
+                                {
+                                    <span class="truncate max-w-md">📱 @bug.DeviceInfo</span>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    @* ABA 2: AUDIT LOGS (ADM-05 - PAGINAÇÃO & DIFF FORENSE) *@
+    else if (_currentTab == "logs")
+    {
+        <div class="bg-white rounded-3xl shadow-xs border border-slate-100 overflow-hidden space-y-4 p-6">
+            @* Filtros SuperAdmin *@
+            <div class="space-y-4">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div>
+                        <h2 class="font-bold text-slate-800 text-lg flex items-center gap-2">
+                            <span>Registros de Auditoria Forense</span>
+                            <span class="text-xs font-normal text-slate-400">(Índices MySQL Ativos)</span>
+                        </h2>
+                        <p class="text-xs text-slate-500">Histórico detalhado de alterações, logins e exclusões de todas as clínicas</p>
+                    </div>
+
+                    <div class="flex items-center gap-2 w-full sm:w-auto">
+                        <button @onclick="ResetAuditFilters" class="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">
+                            Limpar Filtros
+                        </button>
+                        <button @onclick="LoadAuditLogsPaged" class="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors flex items-center gap-1.5 shadow-2xs">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                            Atualizar
+                        </button>
+                    </div>
+                </div>
+
+                @* Grid de Filtros Rápidos *@
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Pesquisa Geral</label>
+                        <input type="text" @bind="_auditFilter.Search" @bind:event="oninput" @onkeyup="HandleAuditSearchKey" placeholder="Usuário, ID, texto..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none" />
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Estúdio</label>
+                        <select @bind="_auditFilter.TenantId" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none">
+                            <option value="">Todos os Estúdios</option>
+                            @if (_tenants != null)
+                            {
+                                @foreach (var t in _tenants)
+                                {
+                                    <option value="@t.Id">@t.Name</option>
+                                }
+                            }
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Ação</label>
+                        <select @bind="_auditFilter.Action" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none">
+                            <option value="">Todas as Ações</option>
+                            <option value="Create">Create (Criação)</option>
+                            <option value="Update">Update (Edição)</option>
+                            <option value="Delete">Delete (Exclusão)</option>
+                            <option value="Restore">Restore (Restauração)</option>
+                            <option value="Login">Login</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Entidade</label>
+                        <select @bind="_auditFilter.EntityName" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none">
+                            <option value="">Todas as Entidades</option>
+                            <option value="Patient">Paciente</option>
+                            <option value="Appointment">Agendamento</option>
+                            <option value="Evolution">Evolução</option>
+                            <option value="Plan">Plano</option>
+                            <option value="Payment">Pagamento</option>
+                            <option value="MessageTemplate">Template Mensagem</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Período (Início - Fim)</label>
+                        <div class="flex items-center gap-1.5">
+                            <input type="date" @bind="_auditFilter.StartDate" class="w-1/2 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-[11px] focus:ring-2 focus:ring-indigo-500 outline-none" />
+                            <input type="date" @bind="_auditFilter.EndDate" class="w-1/2 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-[11px] focus:ring-2 focus:ring-indigo-500 outline-none" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* Tabela Desktop / Cards Mobile *@
+            <div class="border border-slate-100 rounded-2xl overflow-hidden mt-4">
+                @if (_isLoadingLogs)
+                {
+                    <div class="flex justify-center py-16">
+                        <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+                    </div>
+                }
+                else if (_pagedAuditLogs == null || !_pagedAuditLogs.Items.Any())
+                {
+                    <div class="text-center py-16 text-slate-400 space-y-2">
+                        <svg class="w-10 h-10 mx-auto text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                        <p class="text-sm font-medium">Nenhum registro de auditoria encontrado para os filtros selecionados.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-slate-50 text-slate-400 font-bold uppercase tracking-wider border-b border-slate-100">
+                                <tr>
+                                    <th class="px-5 py-3.5">Data/Hora</th>
+                                    <th class="px-5 py-3.5">Ação</th>
+                                    <th class="px-5 py-3.5">Usuário</th>
+                                    <th class="px-5 py-3.5">Entidade / ID</th>
+                                    <th class="px-5 py-3.5">Estúdio</th>
+                                    <th class="px-5 py-3.5">Descrição</th>
+                                    <th class="px-5 py-3.5 text-right">Forense</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                @foreach (var log in _pagedAuditLogs.Items)
+                                {
+                                    <tr class="hover:bg-slate-50/80 transition-colors">
+                                        <td class="px-5 py-3.5 whitespace-nowrap text-slate-500 font-mono">
+                                            @log.Timestamp.ToLocalTime().ToString("dd/MM/yy HH:mm:ss")
+                                        </td>
+                                        <td class="px-5 py-3.5 whitespace-nowrap">
+                                            <span class='px-2.5 py-1 rounded-full text-[10px] font-bold @GetActionBadgeClass(log.Action)'>
+                                                @log.Action
+                                            </span>
+                                        </td>
+                                        <td class="px-5 py-3.5 whitespace-nowrap">
+                                            <div class="font-semibold text-slate-700">@(string.IsNullOrWhiteSpace(log.UserFullName) ? "Sistema" : log.UserFullName)</div>
+                                            <div class="text-[10px] font-mono text-slate-400">@log.UserId</div>
+                                        </td>
+                                        <td class="px-5 py-3.5 whitespace-nowrap">
+                                            <span class="font-medium text-slate-800">@log.EntityName</span>
+                                            @if (!string.IsNullOrWhiteSpace(log.EntityId))
+                                            {
+                                                <div class="text-[10px] font-mono text-slate-400">#@log.EntityId</div>
+                                            }
+                                        </td>
+                                        <td class="px-5 py-3.5 whitespace-nowrap text-slate-600">
+                                            <span class="inline-block max-w-[140px] truncate" title="@GetTenantName(log.TenantId)">
+                                                @GetTenantName(log.TenantId)
+                                            </span>
+                                        </td>
+                                        <td class="px-5 py-3.5 text-slate-600 max-w-xs truncate" title="@log.Description">
+                                            @log.Description
+                                        </td>
+                                        <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                            @if (!string.IsNullOrWhiteSpace(log.OldValues) || !string.IsNullOrWhiteSpace(log.NewValues))
+                                            {
+                                                <button @onclick="() => OpenDiffModal(log)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors flex items-center gap-1 ml-auto">
+                                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
+                                                    Diff JSON
+                                                </button>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-slate-300 text-[11px]">-</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+
+            @* Barra de Paginação *@
+            @if (_pagedAuditLogs != null && _pagedAuditLogs.TotalPages > 0)
+            {
+                <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 text-xs text-slate-500">
+                    <div>
+                        Exibindo página <span class="font-bold text-slate-800">@_pagedAuditLogs.PageNumber</span> de <span class="font-bold text-slate-800">@_pagedAuditLogs.TotalPages</span> (Total de <span class="font-bold text-slate-800">@_pagedAuditLogs.TotalCount</span> logs)
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button @onclick="PreviousAuditPage" disabled="@(!_pagedAuditLogs.HasPreviousPage)" class="px-3 py-1.5 bg-white border border-slate-200 rounded-xl font-medium hover:bg-slate-50 disabled:opacity-40 transition-colors">
+                            ← Anterior
+                        </button>
+                        <span class="px-3 py-1.5 font-bold bg-indigo-50 text-indigo-700 rounded-xl">
+                            @_pagedAuditLogs.PageNumber
+                        </span>
+                        <button @onclick="NextAuditPage" disabled="@(!_pagedAuditLogs.HasNextPage)" class="px-3 py-1.5 bg-white border border-slate-200 rounded-xl font-medium hover:bg-slate-50 disabled:opacity-40 transition-colors">
+                            Próxima →
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    @* ABA 3: CENTRAL DE ERROS (ADM-08 - LIVE ERROR TRACKER) *@
+    else if (_currentTab == "errors")
+    {
+        <div class="space-y-6">
+            @* Micro-cards de Telemetria e Alertas *@
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div class="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Erros nas Últimas 24h</p>
+                        <h3 class="text-2xl font-black text-rose-600 mt-1">@(_exceptionSummary?.Last24HoursCount ?? 0)</h3>
+                    </div>
+                    <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                        <svg class="w-6 h-6 @((_exceptionSummary?.Last24HoursCount ?? 0) > 0 ? "animate-bounce" : "")" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Erros Não Resolvidos</p>
+                        <h3 class="text-2xl font-black text-amber-600 mt-1">@(_exceptionSummary?.UnresolvedCount ?? 0)</h3>
+                    </div>
+                    <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Histórico Total Registrado</p>
+                        <h3 class="text-2xl font-black text-slate-800 mt-1">@(_exceptionSummary?.TotalCount ?? 0)</h3>
+                    </div>
+                    <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+                    </div>
+                </div>
+            </div>
+
+            @* Filtros de Exceções *@
+            <div class="bg-white rounded-3xl p-6 border border-slate-100 shadow-xs space-y-4">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div>
+                        <h2 class="font-bold text-slate-800 text-lg">Live Error Tracker (Exceções HTTP 500)</h2>
+                        <p class="text-xs text-slate-500">Captura centralizada pelo middleware global para ação proativa antes do cliente reportar</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button @onclick="PurgeOldExceptions" class="px-3 py-2 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition-colors">
+                            Limpar Antigos (>30d)
+                        </button>
+                        <button @onclick="LoadExceptionsPaged" class="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-colors flex items-center gap-1.5 shadow-2xs">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                            Atualizar
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Status de Resolução</label>
+                        <select @bind="_exceptionFilter.IsResolved" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-rose-500 outline-none">
+                            <option value="">Todos os Erros</option>
+                            <option value="false">🚨 Apenas Pendentes (Não Resolvidos)</option>
+                            <option value="true">✅ Apenas Resolvidos</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Filtrar por Clínica</label>
+                        <select @bind="_exceptionFilter.TenantId" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-rose-500 outline-none">
+                            <option value="">Todas as Clínicas</option>
+                            @if (_tenants != null)
+                            {
+                                @foreach (var t in _tenants)
+                                {
+                                    <option value="@t.Id">@t.Name</option>
+                                }
+                            }
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Busca Textual</label>
+                        <input type="text" @bind="_exceptionFilter.Search" @bind:event="oninput" @onkeyup="HandleExceptionSearchKey" placeholder="Mensagem, rota, e-mail..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs focus:ring-2 focus:ring-rose-500 outline-none" />
+                    </div>
+                </div>
+
+                @* Feed de Erros *@
+                <div class="space-y-4 pt-2">
+                    @if (_isLoadingExceptions)
+                    {
+                        <div class="flex justify-center py-16">
+                            <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-rose-600"></div>
+                        </div>
+                    }
+                    else if (_pagedExceptions == null || !_pagedExceptions.Items.Any())
+                    {
+                        <div class="text-center py-16 text-slate-400 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200 space-y-2">
+                            <svg class="w-10 h-10 mx-auto text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                            <p class="text-sm font-semibold text-slate-700">Tudo limpo! Nenhuma falha 500 encontrada.</p>
+                            <p class="text-xs text-slate-400">O sistema está operando com estabilidade e sem exceções registradas.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        @foreach (var exc in _pagedExceptions.Items)
+                        {
+                            <div class="bg-white border @(exc.IsResolved ? "border-slate-200 bg-slate-50/30" : "border-rose-200 shadow-2xs") rounded-2xl p-5 space-y-3 transition-all">
+                                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="px-2.5 py-1 rounded-lg text-[10px] font-black @(exc.IsResolved ? "bg-slate-100 text-slate-600" : "bg-rose-100 text-rose-800")">
+                                            HTTP @exc.StatusCode
+                                        </span>
+                                        <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 font-mono">
+                                            @exc.Method
+                                        </span>
+                                        <span class="text-xs font-mono font-semibold text-slate-800 truncate max-w-sm">
+                                            @exc.Path @exc.QueryString
+                                        </span>
+                                    </div>
+
+                                    <div class="flex items-center gap-2 text-xs">
+                                        <span class="text-slate-400 font-mono">@exc.Timestamp.ToLocalTime().ToString("dd/MM/yy HH:mm:ss")</span>
+                                        @if (exc.IsResolved)
+                                        {
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                                                Resolvido por @exc.ResolvedBy
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+                                                🚨 Pendente
+                                            </span>
+                                        }
+                                    </div>
+                                </div>
+
+                                @* Mensagem do Erro *@
+                                <div class="bg-rose-50/60 border border-rose-100 p-3.5 rounded-xl text-rose-900 font-medium text-xs break-words">
+                                    <span class="font-bold">@exc.ExceptionType:</span> @exc.Message
+                                </div>
+
+                                @* Contexto do Usuário / Estúdio *@
+                                <div class="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="text-slate-400">Estúdio:</span>
+                                        <span class="font-semibold text-slate-700">@(string.IsNullOrWhiteSpace(exc.TenantName) ? "Global / Desconhecido" : exc.TenantName)</span>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(exc.UserEmail))
+                                    {
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="text-slate-400">Usuário:</span>
+                                            <span class="font-medium text-slate-700">@exc.UserEmail</span>
+                                        </div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(exc.ClientIp))
+                                    {
+                                        <div class="flex items-center gap-1.5 font-mono text-[11px] text-slate-400">
+                                            <span>IP:</span> @exc.ClientIp
+                                        </div>
+                                    }
+                                </div>
+
+                                @* Stack Trace Expansível *@
+                                @if (_expandedExceptionId == exc.Id)
+                                {
+                                    <div class="space-y-2 pt-2 animate-in fade-in duration-150">
+                                        <div class="flex justify-between items-center text-xs">
+                                            <span class="font-bold text-slate-700">Stack Trace Completo:</span>
+                                            <button @onclick="() => CopyToClipboard(exc.StackTrace ?? exc.Message)" class="text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1">
+                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" /></svg>
+                                                Copiar Trace
+                                            </button>
+                                        </div>
+                                        <div class="bg-slate-900 text-slate-200 font-mono text-[11px] p-4 rounded-xl overflow-x-auto max-h-64 whitespace-pre">
+                                            @exc.StackTrace
+                                        </div>
+                                    </div>
+                                }
+
+                                @* Barra de Ações Rápidas *@
+                                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                                    <button @onclick="() => ToggleStackTrace(exc.Id)" class="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1">
+                                        @(_expandedExceptionId == exc.Id ? "Ocultar Detalhes ▲" : "Ver Stack Trace ▼")
+                                    </button>
+
+                                    <div class="flex items-center gap-2">
+                                        @if (exc.TenantId.HasValue && exc.TenantId.Value != Guid.Empty)
+                                        {
+                                            var tenant = _tenants?.FirstOrDefault(t => t.Id == exc.TenantId.Value);
+                                            if (tenant != null)
+                                            {
+                                                <button @onclick="() => Impersonate(tenant)" class="px-3 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-colors flex items-center gap-1.5">
+                                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" /></svg>
+                                                    Entrar na Clínica (Reproduzir)
+                                                </button>
+                                            }
+                                        }
+
+                                        @if (!exc.IsResolved)
+                                        {
+                                            <button @onclick="() => PromptResolveException(exc)" class="px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors flex items-center gap-1 shadow-2xs">
+                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
+                                                Marcar como Resolvido
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+
+                @* Paginação dos Erros *@
+                @if (_pagedExceptions != null && _pagedExceptions.TotalPages > 0)
+                {
+                    <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 text-xs text-slate-500">
+                        <div>
+                            Exibindo página <span class="font-bold text-slate-800">@_pagedExceptions.PageNumber</span> de <span class="font-bold text-slate-800">@_pagedExceptions.TotalPages</span> (Total de <span class="font-bold text-slate-800">@_pagedExceptions.TotalCount</span> exceções)
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button @onclick="PreviousExceptionPage" disabled="@(!_pagedExceptions.HasPreviousPage)" class="px-3 py-1.5 bg-white border border-slate-200 rounded-xl font-medium hover:bg-slate-50 disabled:opacity-40 transition-colors">
+                                ← Anterior
+                            </button>
+                            <span class="px-3 py-1.5 font-bold bg-rose-50 text-rose-700 rounded-xl">
+                                @_pagedExceptions.PageNumber
+                            </span>
+                            <button @onclick="NextExceptionPage" disabled="@(!_pagedExceptions.HasNextPage)" class="px-3 py-1.5 bg-white border border-slate-200 rounded-xl font-medium hover:bg-slate-50 disabled:opacity-40 transition-colors">
+                                Próxima →
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @* ABA 4: MENSAGENS GLOBAIS *@
+    else if (_currentTab == "notifications")
+    {
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div class="lg:col-span-1 bg-white rounded-3xl p-6 border border-slate-100 shadow-xs h-fit space-y-4">
+                <h2 class="font-bold text-slate-800 flex items-center gap-2">
+                    <svg class="w-5 h-5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.167H3.3a1.598 1.598 0 01-1.558-2.43l1.209-1.961a1.598 1.598 0 011.558-.83h1.29l2.147-6.167a1.76 1.76 0 013.417.592z" /></svg>
+                    Nova Mensagem Global
+                </h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Destinatário (Segmentação ADM-11)</label>
+                        <select @bind="_notificationTargetTenantId" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                            <option value="">🌐 Global (Todos os Estúdios)</option>
+                            @if (_tenants != null)
+                            {
+                                @foreach (var t in _tenants)
+                                {
+                                    <option value="@t.Id">🎯 @t.Name</option>
+                                }
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Título</label>
+                        <input type="text" @bind="_newNotification.Title" placeholder="Ex: Manutenção Programada" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Mensagem</label>
+                        <textarea @bind="_newNotification.Message" rows="4" placeholder="Detalhes do aviso..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm resize-none"></textarea>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Tipo de Aviso</label>
+                        <select @bind="_newNotification.Type" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                            <option value="Info">Informação</option>
+                            <option value="Warning">Aviso</option>
+                            <option value="Update">Sistema Atualizado</option>
+                            <option value="Success">Promoção</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Expiração (Opcional)</label>
+                        <input type="datetime-local" @bind="_newNotification.ExpiresAt" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                    </div>
+                    <button @onclick="CreateNotification" class="w-full bg-indigo-600 text-white font-bold py-3 rounded-xl hover:bg-indigo-700 transition-colors shadow-sm shadow-indigo-100 flex items-center justify-center gap-2">
+                        Postar Mensagem
+                    </button>
+                    <p class="text-[10px] text-slate-400 text-center">
+                        @(!string.IsNullOrEmpty(_notificationTargetTenantId) ? "Aviso segmentado exclusivamente para o estúdio selecionado." : "Aviso global visível para todos os estúdios logados.")
+                    </p>
+                </div>
+            </div>
+
+            <div class="lg:col-span-2 space-y-4">
+                <h2 class="font-bold text-slate-800">Mensagens Ativas e Histórico</h2>
+                @if (_notifications == null)
+                {
+                    <div class="text-center py-12 text-slate-400">Carregando mensagens...</div>
+                }
+                else if (!_notifications.Any())
+                {
+                    <div class="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-100">
+                        Nenhuma mensagem cadastrada.
+                    </div>
+                }
+                else
+                {
+                    <div class="space-y-4">
+                        @foreach (var notif in _notifications)
+                        {
+                            <div class="bg-white rounded-3xl p-6 border border-slate-100 shadow-xs flex justify-between items-start gap-4">
+                                <div class="space-y-1">
+                                    <div class="flex items-center gap-2">
+                                        <span class='px-2 py-0.5 rounded-full text-[10px] font-bold @(notif.Type == "Warning" ? "bg-amber-100 text-amber-700" : notif.Type == "Update" ? "bg-purple-100 text-purple-700" : "bg-blue-100 text-blue-700")'>
+                                            @notif.Type
+                                        </span>
+                                        @if (notif.TargetTenantId.HasValue)
+                                        {
+                                            var target = _tenants?.FirstOrDefault(t => t.Id == notif.TargetTenantId.Value);
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">
+                                                🎯 @(target?.Name ?? "Estúdio")
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
+                                                🌐 Global (Todos)
+                                            </span>
+                                        }
+                                        <h3 class="font-bold text-slate-800">@notif.Title</h3>
+                                        @if (!notif.Active)
+                                        {
+                                            <span class="text-xs text-rose-500 font-semibold">(Desativada)</span>
+                                        }
+                                    </div>
+                                    <p class="text-slate-600 text-sm whitespace-pre-wrap">@notif.Message</p>
+                                    <div class="text-[10px] text-slate-400 flex gap-4 pt-2">
+                                        <span>Criado: @notif.CreatedAt.ToLocalTime().ToString("dd/MM/yy HH:mm")</span>
+                                        @if (notif.ExpiresAt.HasValue)
+                                        {
+                                            <span>Expira: @notif.ExpiresAt.Value.ToLocalTime().ToString("dd/MM/yy HH:mm")</span>
+                                        }
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <button @onclick="() => ToggleNotification(notif.Id)" class="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-50" title="Ativar/Desativar">
+                                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                                    </button>
+                                    <button @onclick="() => DeleteNotification(notif.Id)" class="p-2 text-rose-400 hover:text-rose-600 rounded-lg hover:bg-rose-50" title="Excluir">
+                                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @* ABA 5: SEGURANÇA *@
+    else if (_currentTab == "security")
+    {
+        <div class="bg-white rounded-3xl p-8 border border-slate-100 shadow-xs space-y-8 max-w-2xl">
+            <div>
+                <h2 class="text-xl font-bold text-slate-800">Comandos de Emergência & Sessão</h2>
+                <p class="text-sm text-slate-500 mt-1">Intervenções de segurança em caso de vazamentos ou manutenção imediata</p>
+            </div>
+
+            <div class="space-y-6">
+                <div class="p-6 bg-rose-50/60 rounded-2xl border border-rose-100 space-y-4">
+                    <div>
+                        <h3 class="font-bold text-rose-900">Desconectar Todos os Usuários Globalmente</h3>
+                        <p class="text-xs text-rose-700/80 mt-1">Força o encerramento da sessão de todos os usuários logados no SaaS inteiro. Útil após atualizações de segurança.</p>
+                    </div>
+                    <button @onclick="ForceLogoutAll" class="bg-rose-600 text-white font-bold py-2.5 px-6 rounded-xl text-xs hover:bg-rose-700 transition-colors shadow-sm shadow-rose-200">
+                        Desconectar Todo o Sistema
+                    </button>
+                </div>
+
+                <div class="p-6 bg-slate-50 rounded-2xl border border-slate-100 space-y-4">
+                    <div>
+                        <h3 class="font-bold text-slate-800">Desconectar Estúdio Específico</h3>
+                        <p class="text-xs text-slate-500 mt-1">Derruba todas as sessões ativas da clínica selecionada.</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <select @bind="_tenantToLogout" class="flex-1 bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none">
+                            <option value="">Selecione um Estúdio...</option>
+                            @if (_tenants != null)
+                            {
+                                @foreach (var t in _tenants)
+                                {
+                                    <option value="@t.Id">@t.Name</option>
+                                }
+                            }
+                        </select>
+                        <button @onclick="ForceLogoutTenant" class="bg-slate-800 text-white font-bold py-2 px-6 rounded-xl text-xs hover:bg-black transition-colors">
+                            Executar Logout
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@* MODAL DE DIFF FORENSE (ADM-05 - OldValues vs NewValues) *@
+@if (_showDiffModal && _selectedDiffLog != null)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-4xl overflow-hidden animate-in zoom-in duration-150 flex flex-col max-h-[90vh]">
+            <div class="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold @GetActionBadgeClass(_selectedDiffLog.Action)">
+                            @_selectedDiffLog.Action
+                        </span>
+                        <h2 class="text-lg font-bold text-slate-800">
+                            Diff JSON: @_selectedDiffLog.EntityName #@_selectedDiffLog.EntityId
+                        </h2>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-0.5 font-mono">
+                        @_selectedDiffLog.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss") • Por @_selectedDiffLog.UserFullName
+                    </p>
+                </div>
+                <button @onclick="() => _showDiffModal = false" class="text-slate-400 hover:text-slate-600 p-2 rounded-xl hover:bg-slate-100">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+
+            <div class="p-6 overflow-y-auto space-y-6 flex-1">
+                @if (!string.IsNullOrWhiteSpace(_selectedDiffLog.Description))
+                {
+                    <div class="bg-indigo-50/60 border border-indigo-100 p-3 rounded-xl text-xs text-indigo-900 font-medium">
+                        <span class="font-bold">Contexto:</span> @_selectedDiffLog.Description
+                    </div>
+                }
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    @* Valores Anteriores *@
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-rose-700 uppercase flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+                                Valores Anteriores (OldValues)
+                            </span>
+                            @if (!string.IsNullOrWhiteSpace(_selectedDiffLog.OldValues))
+                            {
+                                <button @onclick="() => CopyToClipboard(_selectedDiffLog.OldValues)" class="text-[11px] text-rose-600 hover:underline">
+                                    Copiar
+                                </button>
+                            }
+                        </div>
+                        <div class="bg-rose-50/40 border border-rose-200 rounded-2xl p-4 font-mono text-[11px] text-rose-950 overflow-x-auto max-h-96 whitespace-pre leading-relaxed">
+                            @FormatJson(_selectedDiffLog.OldValues)
+                        </div>
+                    </div>
+
+                    @* Novos Valores *@
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-emerald-700 uppercase flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                                Novos Valores (NewValues)
+                            </span>
+                            @if (!string.IsNullOrWhiteSpace(_selectedDiffLog.NewValues))
+                            {
+                                <button @onclick="() => CopyToClipboard(_selectedDiffLog.NewValues)" class="text-[11px] text-emerald-600 hover:underline">
+                                    Copiar
+                                </button>
+                            }
+                        </div>
+                        <div class="bg-emerald-50/40 border border-emerald-200 rounded-2xl p-4 font-mono text-[11px] text-emerald-950 overflow-x-auto max-h-96 whitespace-pre leading-relaxed">
+                            @FormatJson(_selectedDiffLog.NewValues)
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-100 flex justify-end">
+                <button @onclick="() => _showDiffModal = false" class="px-6 py-2.5 bg-slate-800 text-white font-bold rounded-xl text-xs hover:bg-black transition-colors">
+                    Fechar Visualizador
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* MODAL DE RESOLUÇÃO DE ERRO (ADM-08) *@
+@if (_showResolveModal && _resolvingException != null)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in duration-150">
+            <div class="p-6 border-b border-slate-100 flex justify-between items-center">
+                <h2 class="text-lg font-bold text-slate-800">Resolver Incidente Técnico</h2>
+                <button @onclick="() => _showResolveModal = false" class="text-slate-400 hover:text-slate-600">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <div class="bg-slate-50 p-3 rounded-xl border border-slate-100 text-xs text-slate-600">
+                    <span class="font-bold text-slate-800">Rota:</span> @_resolvingException.Path<br />
+                    <span class="font-bold text-slate-800">Falha:</span> @_resolvingException.Message
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Notas de Resolução (Opcional):</label>
+                    <textarea @bind="_resolutionNotes" rows="3" placeholder="Ex: Ajustado índice no banco ou corrigido parâmetro..." class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                <button @onclick="() => _showResolveModal = false" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors">
+                    Cancelar
+                </button>
+                <button @onclick="ConfirmResolveException" class="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors shadow-2xs">
+                    Confirmar Resolução
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* MODAL DE PLANO (ESTÚDIO) *@
+@if (_showEditModal && _editingTenant != null)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in duration-150">
+            <div class="p-6 border-b border-slate-100 flex justify-between items-center">
+                <h2 class="text-xl font-bold text-slate-800">Gerenciar Plano: @_editingTenant.Name</h2>
+                <button @onclick="() => _showEditModal = false" class="text-slate-400 hover:text-slate-600">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+
+            <div class="p-8 space-y-6">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Plano Atual</label>
+                        <select @onchange='(e) => OnPlanChanged(e.Value?.ToString() ?? "")' class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                            <option value="@SubscriptionPlans.Starter" selected='@(_editingTenant.SubscriptionPlan == SubscriptionPlans.Starter || _editingTenant.SubscriptionPlan == SubscriptionPlans.Basic)'>Starter (R$ 97/mês)</option>
+                            <option value="@SubscriptionPlans.Pro" selected='@(_editingTenant.SubscriptionPlan == SubscriptionPlans.Pro || _editingTenant.SubscriptionPlan == SubscriptionPlans.Professional)'>Pro (R$ 197/mês)</option>
+                            <option value="@SubscriptionPlans.Enterprise" selected='@(_editingTenant.SubscriptionPlan == SubscriptionPlans.Enterprise)'>Enterprise (R$ 347/mês)</option>
+                            <option value="@SubscriptionPlans.Trial" selected='@(_editingTenant.SubscriptionPlan == SubscriptionPlans.Trial)'>Trial (Teste 30d)</option>
+                            <option value="@SubscriptionPlans.Free" selected='@(_editingTenant.SubscriptionPlan == SubscriptionPlans.Free)'>Gratuito (Free)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Limite de Usuários</label>
+                        <input type="number" @bind="_editingTenant.MaxUsers" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Preço (R$)</label>
+                        <input type="number" step="0.01" @bind="_editingTenant.CustomSubscriptionPrice" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Vencimento</label>
+                        <input type="date" @bind="_editingTenant.SubscriptionDueDate" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Desconto (%)</label>
+                        <input type="number" @bind="_editingTenant.DiscountPercentage" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Desconto Até</label>
+                        <input type="date" @bind="_editingTenant.DiscountUntil" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                    </div>
+                </div>
+
+                @if (_editingTenant.SubscriptionPlan == "Trial")
+                {
+                    <div class="grid grid-cols-2 gap-4 bg-indigo-50 p-4 rounded-2xl">
+                        <div>
+                            <label class="block text-xs font-bold text-indigo-500 uppercase mb-1">Início Trial</label>
+                            <input type="date" @bind="_editingTenant.TrialStartDate" class="w-full bg-white border border-indigo-200 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-indigo-500 uppercase mb-1">Fim Trial</label>
+                            <input type="date" @bind="_editingTenant.TrialEndDate" class="w-full bg-white border border-indigo-200 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                        </div>
+                    </div>
+                }
+
+                <div class="flex items-center gap-3 p-4 bg-slate-50 rounded-2xl">
+                    <input type="checkbox" @bind="_editingTenant.Active" id="tenantActive" class="w-5 h-5 text-indigo-600 rounded-lg border-slate-300" />
+                    <label for="tenantActive" class="text-sm font-semibold text-slate-700">Estúdio Ativo (Permite Login)</label>
+                </div>
+            </div>
+
+            <div class="p-6 bg-slate-50 flex gap-3">
+                <button @onclick="() => _showEditModal = false" class="flex-1 py-3 bg-white border border-slate-200 text-slate-600 font-bold rounded-2xl hover:bg-slate-100 transition-colors text-sm">Cancelar</button>
+                <button @onclick="SaveSaaSChanges" disabled="@_isProcessing" class="flex-[2] py-3 bg-indigo-600 text-white font-bold rounded-2xl hover:bg-indigo-700 transition-colors shadow-sm shadow-indigo-200 flex items-center justify-center gap-2 text-sm">
+                    @if (_isProcessing) { <div class="animate-spin rounded-full h-4 w-4 border-2 border-white/20 border-t-white"></div> }
+                    Salvar Configurações
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* MODAL DE QUARENTENA (ADM-01 - PASSO 1) *@
+@if (_showQuarantineModal && _selectedTenantForQuarantine != null)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in duration-150">
+            <div class="p-6 border-b border-amber-100 bg-amber-50/50 flex justify-between items-center">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-slate-800">Mover para Quarentena</h2>
+                        <p class="text-xs text-slate-500">Passo 1 de Governança</p>
+                    </div>
+                </div>
+                <button @onclick="() => _showQuarantineModal = false" class="text-slate-400 hover:text-slate-600">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <div class="p-3.5 bg-amber-50 border border-amber-200/80 rounded-2xl text-xs text-amber-900 space-y-1.5">
+                    <p class="font-bold">Atenção ao isolar o estúdio @_selectedTenantForQuarantine.Name:</p>
+                    <ul class="list-disc list-inside space-y-1 text-[11px] text-amber-800">
+                        <li>O acesso de todos os usuários deste estúdio será revogado imediatamente.</li>
+                        <li>O estúdio entrará em quarentena de segurança por 30 dias.</li>
+                        <li>Você pode reativá-lo a qualquer momento com o botão <strong>Restaurar</strong>.</li>
+                        <li>A exclusão permanente (Passo 2) só fica disponível enquanto estiver em quarentena.</li>
+                    </ul>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Motivo da Quarentena (Opcional):</label>
+                    <textarea @bind="_quarantineReason" rows="3" placeholder="Ex: Inadimplência prolongada, solicitação formal do cliente ou encerramento das atividades..." class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                <button @onclick="() => _showQuarantineModal = false" class="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors">
+                    Cancelar
+                </button>
+                <button @onclick="ConfirmQuarantine" disabled="@_isProcessing" class="px-5 py-2.5 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-colors flex items-center gap-1.5 shadow-2xs">
+                    @if (_isProcessing) { <div class="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white/20 border-t-white"></div> }
+                    Confirmar Quarentena (30 dias)
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* MODAL DE EXCLUSÃO DEFINITIVA (ADM-01 - PASSO 2) *@
+@if (_showHardDeleteModal && _selectedTenantForHardDelete != null)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-rose-950/70 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-rose-200 animate-in zoom-in duration-150">
+            <div class="p-6 border-b border-rose-100 bg-rose-50/70 flex justify-between items-center">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-rose-900">Exclusão Permanente (Passo 2)</h2>
+                        <p class="text-xs text-rose-600">Ação Irreversível com Trava Dupla</p>
+                    </div>
+                </div>
+                <button @onclick="() => _showHardDeleteModal = false" class="text-slate-400 hover:text-slate-600">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <div class="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-900 space-y-2">
+                    <p class="font-bold flex items-center gap-1.5 text-rose-950">
+                        <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                        AVISO CRÍTICO: Remoção em cascata definitiva
+                    </p>
+                    <p class="text-[11px] text-rose-800 leading-relaxed">
+                        Todos os pacientes, prontuários, evoluções, agendamentos, planos, pagamentos e usuários do estúdio 
+                        <strong class="text-rose-950 underline">@_selectedTenantForHardDelete.Name</strong> serão <strong>permanentemente apagados do banco de dados</strong>.
+                        Não há como reverter este procedimento.
+                    </p>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label class="block text-xs font-bold text-slate-700">
+                        1. Digite a frase exata de confirmação:
+                    </label>
+                    <div class="bg-slate-100 p-2.5 rounded-xl font-mono text-[11px] text-slate-700 select-all border border-slate-200">
+                        CONFIRMAR EXCLUSAO DE @_selectedTenantForHardDelete.Name
+                    </div>
+                    <input type="text" @bind="_hardDeleteConfirmation" @bind:event="oninput" placeholder="Digite a frase exata acima..." class="w-full bg-slate-50 border @(_hardDeleteConfirmation.Trim() == $"CONFIRMAR EXCLUSAO DE {_selectedTenantForHardDelete.Name}" ? "border-emerald-500 bg-emerald-50/30" : "border-slate-200") rounded-xl px-3.5 py-2.5 text-xs outline-none focus:ring-2 focus:ring-rose-500 font-mono" />
+                </div>
+
+                <div class="space-y-1.5">
+                    <label class="block text-xs font-bold text-slate-700">
+                        2. Senha de autorização do Super Admin:
+                    </label>
+                    <input type="password" @bind="_hardDeletePassword" placeholder="Sua senha de login no PetFlow..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs outline-none focus:ring-2 focus:ring-rose-500" />
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                <button @onclick="() => _showHardDeleteModal = false" class="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors">
+                    Cancelar
+                </button>
+                <button @onclick="ConfirmHardDelete" 
+                        disabled="@(_isProcessing || string.IsNullOrWhiteSpace(_hardDeletePassword) || _hardDeleteConfirmation.Trim() != $"CONFIRMAR EXCLUSAO DE {_selectedTenantForHardDelete.Name}")"
+                        class="px-5 py-2.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-xl transition-colors flex items-center gap-1.5 shadow-2xs">
+                    @if (_isProcessing) { <div class="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white/20 border-t-white"></div> }
+                    Excluir Permanentemente
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* BOTTOM SHEET DE AÇÕES RÁPIDAS NO CELULAR & DESKTOP (ADM-14) *@
+@if (_showBottomSheet && _bottomSheetTenant != null)
+{
+    <div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <div class="bg-white w-full sm:max-w-md rounded-t-[32px] sm:rounded-3xl shadow-2xl p-6 border-t sm:border border-slate-100 max-h-[85vh] overflow-y-auto animate-in slide-in-from-bottom duration-200 space-y-4">
+            @* Drag indicator pill no celular *@
+            <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden"></div>
+
+            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+                <div class="truncate">
+                    <h3 class="font-black text-slate-800 text-lg truncate">@_bottomSheetTenant.Name</h3>
+                    <p class="text-xs text-slate-400 font-mono">ID: @_bottomSheetTenant.Id.ToString().Substring(0, 8)...</p>
+                </div>
+                <button @onclick="CloseBottomSheet" class="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+
+            <div class="space-y-2">
+                @* 1. Acesso de Suporte (Impersonate) *@
+                <button @onclick="async () => { CloseBottomSheet(); await Impersonate(_bottomSheetTenant); }" 
+                        disabled="@(_isProcessing && _processingId == _bottomSheetTenant.Id)"
+                        class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-indigo-50 hover:bg-indigo-100/80 text-indigo-900 font-bold text-xs sm:text-sm transition-all disabled:opacity-50 cursor-pointer">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" /></svg>
+                    </div>
+                    <div class="text-left">
+                        <div>Acessar Modo Suporte (Impersonate)</div>
+                        <div class="text-[11px] text-indigo-700/80 font-normal">Navegue no sistema com a visão deste estúdio</div>
+                    </div>
+                </button>
+
+                @* 2. Kit de Suporte Rápido (Magic Reset / Desbloqueio - ADM-10) *@
+                <button @onclick="async () => { CloseBottomSheet(); await OpenSupportKit(_bottomSheetTenant); }" 
+                        class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-amber-50 hover:bg-amber-100/80 text-amber-950 font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                    <div class="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
+                    </div>
+                    <div class="text-left">
+                        <div>Kit de Suporte Rápido</div>
+                        <div class="text-[11px] text-amber-800/80 font-normal">Link de reset de senha para WhatsApp e desbloqueio</div>
+                    </div>
+                </button>
+
+                @* 3. WhatsApp Direto (ADM-15) *@
+                <button @onclick="() => { CloseBottomSheet(); OpenWhatsAppDirect(_bottomSheetTenant); }" 
+                        class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 text-emerald-950 font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+                    </div>
+                    <div class="text-left">
+                        <div>Conversar no WhatsApp</div>
+                        <div class="text-[11px] text-emerald-800/80 font-normal">Abre conversa com template automático de suporte</div>
+                    </div>
+                </button>
+
+                @* 4. Gerenciar Plano & SaaS *@
+                <button @onclick="() => { CloseBottomSheet(); OpenEditModal(_bottomSheetTenant); }" 
+                        class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                    <div class="w-9 h-9 rounded-xl bg-slate-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37a1.724 1.724 0 002.572-1.065z" /></svg>
+                    </div>
+                    <div class="text-left">
+                        <div>Gerenciar Plano & Assinatura</div>
+                        <div class="text-[11px] text-slate-500 font-normal">Alterar cota de usuários, preço, vencimento e desconto</div>
+                    </div>
+                </button>
+
+                @* 5. Ver Auditoria Deste Estúdio *@
+                <button @onclick="() => { CloseBottomSheet(); FilterByTenantInLogs(_bottomSheetTenant.Id); }" 
+                        class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                    <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                    </div>
+                    <div class="text-left">
+                        <div>Auditoria & Logs Forenses</div>
+                        <div class="text-[11px] text-slate-500 font-normal">Filtrar histórico completo de alterações desta clínica</div>
+                    </div>
+                </button>
+
+                @* 6. Quarentena ou Restauração *@
+                @if (_bottomSheetTenant.IsInQuarantine)
+                {
+                    <button @onclick="async () => { CloseBottomSheet(); await Unquarantine(_bottomSheetTenant); }" 
+                            class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                        <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                        </div>
+                        <div class="text-left">
+                            <div>Restaurar Estúdio da Quarentena</div>
+                            <div class="text-[11px] text-emerald-700 font-normal">Reativa login de todos os usuários imediatamente</div>
+                        </div>
+                    </button>
+
+                    <button @onclick="() => { CloseBottomSheet(); OpenHardDeleteModal(_bottomSheetTenant); }" 
+                            class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-900 font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                        <div class="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                        </div>
+                        <div class="text-left">
+                            <div>Excluir Permanentemente (Passo 2)</div>
+                            <div class="text-[11px] text-rose-700 font-normal">Exclusão irreversível de banco e dados em cascata</div>
+                        </div>
+                    </button>
+                }
+                else
+                {
+                    <button @onclick="() => { CloseBottomSheet(); OpenQuarantineModal(_bottomSheetTenant); }" 
+                            class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-900 font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                        <div class="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                        </div>
+                        <div class="text-left">
+                            <div>Mover para Quarentena (30 dias)</div>
+                            <div class="text-[11px] text-rose-700 font-normal">Inativa acesso e agenda expurgo de segurança</div>
+                        </div>
+                    </button>
+                }
+            </div>
+
+            <button @onclick="CloseBottomSheet" class="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-2xl text-xs transition-colors cursor-pointer">
+                Fechar
+            </button>
+        </div>
+    </div>
+}
+
+@* MODAL DO KIT DE SUPORTE RÁPIDO (ADM-10) *@
+@if (_showSupportKitModal && _supportKitTenant != null)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in zoom-in duration-150">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-xl overflow-hidden border border-slate-100 flex flex-col max-h-[90vh]">
+            <div class="p-6 border-b border-slate-100 flex justify-between items-center bg-amber-50/40">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800">Kit de Suporte Rápido</h2>
+                        <p class="text-xs text-slate-500">Estúdio: <strong class="text-slate-700">@_supportKitTenant.Name</strong></p>
+                    </div>
+                </div>
+                <button @onclick="() => _showSupportKitModal = false" class="text-slate-400 hover:text-slate-600 p-2 rounded-xl hover:bg-slate-100 cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+
+            <div class="p-6 overflow-y-auto space-y-5 flex-1">
+                @if (_isLoadingSupportUsers)
+                {
+                    <div class="flex justify-center py-10">
+                        <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-amber-600"></div>
+                    </div>
+                }
+                else if (_supportUsers == null || !_supportUsers.Any())
+                {
+                    <div class="text-center py-8 text-slate-400 text-xs">
+                        Nenhum usuário cadastrado neste estúdio.
+                    </div>
+                }
+                else
+                {
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Selecione o Usuário / Colaborador:</label>
+                        <div class="space-y-2 max-h-48 overflow-y-auto pr-1">
+                            @foreach (var u in _supportUsers)
+                            {
+                                <div @onclick="() => { _selectedSupportUser = u; _generatedResetLink = null; }" 
+                                     class='p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between @(_selectedSupportUser?.Id == u.Id ? "border-amber-500 bg-amber-50/50 shadow-2xs" : "border-slate-200 hover:bg-slate-50")'>
+                                    <div class="truncate">
+                                        <div class="font-bold text-slate-800 text-xs truncate">@u.FullName</div>
+                                        <div class="text-[11px] text-slate-500 font-mono truncate">@u.Email</div>
+                                        <div class="flex items-center gap-1.5 mt-1">
+                                            @foreach (var r in u.Roles)
+                                            {
+                                                <span class="px-1.5 py-0.2 rounded-md bg-slate-100 text-slate-600 font-bold text-[9px]">@r</span>
+                                            }
+                                            @if (!u.EmailConfirmed)
+                                            {
+                                                <span class="px-1.5 py-0.2 rounded-md bg-amber-100 text-amber-800 font-bold text-[9px]">E-mail Pendente</span>
+                                            }
+                                            @if (u.IsLockedOut)
+                                            {
+                                                <span class="px-1.5 py-0.2 rounded-md bg-rose-100 text-rose-800 font-bold text-[9px]">Bloqueado</span>
+                                            }
+                                        </div>
+                                    </div>
+                                    <div class="shrink-0 flex items-center gap-1.5">
+                                        @if (!u.EmailConfirmed)
+                                        {
+                                            <button @onclick:stopPropagation="true" @onclick="async () => await ConfirmEmailManual(u)" class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10px] font-bold cursor-pointer">
+                                                Confirmar E-mail
+                                            </button>
+                                        }
+                                        @if (u.IsLockedOut)
+                                        {
+                                            <button @onclick:stopPropagation="true" @onclick="async () => await UnlockAccount(u)" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 text-[10px] font-bold cursor-pointer">
+                                                Desbloquear
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    @if (_selectedSupportUser != null)
+                    {
+                        <div class="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-slate-700">Magic Reset Link para @_selectedSupportUser.FullName:</span>
+                                <button @onclick="GenerateMagicResetLink" 
+                                        disabled="@_isGeneratingResetLink"
+                                        class="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1 shadow-2xs cursor-pointer">
+                                    @if (_isGeneratingResetLink)
+                                    {
+                                        <div class="animate-spin rounded-full h-3 w-3 border-2 border-white/30 border-t-white"></div>
+                                    }
+                                    else
+                                    {
+                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
+                                    }
+                                    Gerar Novo Link
+                                </button>
+                            </div>
+
+                            @if (_generatedResetLink != null)
+                            {
+                                <div class="space-y-2 pt-2 border-t border-slate-200 animate-in fade-in">
+                                    <div class="bg-white p-3 rounded-xl border border-slate-200 font-mono text-[11px] text-slate-700 break-all select-all">
+                                        @_generatedResetLink.ResetLink
+                                    </div>
+
+                                    <div class="flex gap-2">
+                                        <button @onclick="() => CopyToClipboard(_generatedResetLink.ResetLink)" class="flex-1 py-2 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer">
+                                            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" /></svg>
+                                            Copiar Link
+                                        </button>
+
+                                        <button @onclick="() => SendResetLinkViaWhatsApp(_generatedResetLink)" class="flex-[1.4] py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer">
+                                            <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+                                            Enviar no WhatsApp
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-100 flex justify-end">
+                <button @onclick="() => _showSupportKitModal = false" class="px-5 py-2.5 bg-slate-800 hover:bg-black text-white font-bold rounded-xl text-xs transition-colors cursor-pointer">
+                    Fechar
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _currentTab = "studios";
+    private List<TenantDto>? _tenants;
+    private List<PetFlow.Domain.Entities.SystemNotification>? _notifications;
+    private PetFlow.Domain.Entities.SystemNotification _newNotification = new() { Type = "Info" };
+    private Guid? _tenantToLogout;
+
+    // ADM-05: Auditoria Paginada & Diff
+    private PagedResultDto<PetFlow.Domain.Entities.AuditLog>? _pagedAuditLogs;
+    private AuditLogFilterDto _auditFilter = new() { PageNumber = 1, PageSize = 20 };
+    private bool _isLoadingLogs = false;
+    private bool _showDiffModal = false;
+    private PetFlow.Domain.Entities.AuditLog? _selectedDiffLog;
+
+    // ADM-08: Live Error Tracker
+    private PagedResultDto<SystemExceptionDto>? _pagedExceptions;
+    private SystemExceptionFilterDto _exceptionFilter = new() { PageNumber = 1, PageSize = 20 };
+    private SystemExceptionSummaryDto? _exceptionSummary;
+    private bool _isLoadingExceptions = false;
+    private Guid? _expandedExceptionId;
+    private bool _showResolveModal = false;
+    private SystemExceptionDto? _resolvingException;
+    private string? _resolutionNotes;
+
+    // ADM-09: Telemetria do Servidor & MySQL
+    private SystemHealthDto? _telemetry;
+    private bool _isLoadingTelemetry = true;
+
+    // ADM-01: Governança, Quarentena & Hard Delete
+    private bool _showQuarantineModal = false;
+    private TenantDto? _selectedTenantForQuarantine;
+    private string? _quarantineReason;
+
+    private bool _showHardDeleteModal = false;
+    private TenantDto? _selectedTenantForHardDelete;
+    private string _hardDeletePassword = "";
+    private string _hardDeleteConfirmation = "";
+
+    // ADM-14 & ADM-17: Filtros Mobile-First & Bottom Sheet
+    private string _studioFilter = "all";
+    private string _studioSearch = "";
+    private bool _showBottomSheet = false;
+    private TenantDto? _bottomSheetTenant;
+
+    // ADM-10: Kit de Suporte Rápido & WhatsApp
+    private bool _showSupportKitModal = false;
+    private TenantDto? _supportKitTenant;
+    private List<TenantSupportUserDto>? _supportUsers;
+    private TenantSupportUserDto? _selectedSupportUser;
+    private SupportResetLinkDto? _generatedResetLink;
+    private bool _isLoadingSupportUsers = false;
+    private bool _isGeneratingResetLink = false;
+
+    // Operações gerais
+    private bool _isProcessing = false;
+    private Guid _processingId = Guid.Empty;
+    private bool _showEditModal = false;
+    private TenantDto? _editingTenant;
+
+    // ADM-04, ADM-06, ADM-12, ADM-13: SaaS Billing, Churn Radar & Export
+    private PetFlow.Shared.DTOs.SaaS.SaaSOverviewDto? _saasOverview;
+    private List<PetFlow.Shared.DTOs.SaaS.StudioSaaSDetailDto>? _saasStudios;
+    private bool _isLoadingSaaS = false;
+    private bool _isExportingCsv = false;
+    private string _saasFilter = "all";
+    private string _saasSearch = "";
+    private string _notificationTargetTenantId = "";
+
+    // P6 / TH2-24: Fila de Problemas Reportados
+    private List<BugReportDto> _bugReports = new();
+    private bool _isLoadingBugs = false;
+    private string _bugStatusFilter = "open";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadInitialData();
+    }
+
+    private async Task LoadInitialData()
+    {
+        await Task.WhenAll(
+            LoadTelemetry(),
+            LoadTenantsSafe(),
+            LoadSaaSData(),
+            LoadBugReportsSafe(),
+            LoadAuditLogsPaged(),
+            LoadExceptionsPaged(),
+            LoadNotificationsSafe());
+    }
+
+    private async Task LoadBugReportsSafe()
+    {
+        _isLoadingBugs = true;
+        try
+        {
+            var data = await Http.GetFromJsonAsync<List<BugReportDto>>("api/compliance/bug-reports");
+            _bugReports = data ?? new();
+        }
+        catch
+        {
+            _bugReports ??= new();
+        }
+        finally
+        {
+            _isLoadingBugs = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task UpdateBugStatusAsync(BugReportDto bug, string newStatus)
+    {
+        try
+        {
+            var req = new HttpRequestMessage(new HttpMethod("PATCH"), $"api/compliance/bug-reports/{bug.Id}")
+            {
+                Content = JsonContent.Create(new UpdateBugReportStatusRequest { Status = newStatus })
+            };
+            var resp = await Http.SendAsync(req);
+            if (resp.IsSuccessStatusCode)
+            {
+                bug.Status = newStatus;
+                Snackbar.Add($"Status atualizado para {newStatus}.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Não foi possível atualizar o status.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao atualizar reporte: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task LoadTenantsSafe()
+    {
+        try
+        {
+            _tenants = await AuthService.GetTenants();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar estúdios: {ex.Message}", Severity.Error);
+            _tenants ??= new();
+        }
+        finally
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadNotificationsSafe()
+    {
+        try
+        {
+            _notifications = await AuthService.GetAllNotifications();
+        }
+        catch
+        {
+            _notifications ??= new();
+        }
+        finally
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    #region ADM-05: Auditoria Forense Paginada
+    private async Task LoadAuditLogsPaged()
+    {
+        _isLoadingLogs = true;
+        try
+        {
+            _pagedAuditLogs = await AuthService.GetAuditLogsPaged(_auditFilter);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao buscar logs de auditoria: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isLoadingLogs = false;
+        }
+    }
+
+    private async Task PreviousAuditPage()
+    {
+        if (_pagedAuditLogs?.HasPreviousPage == true)
+        {
+            _auditFilter.PageNumber--;
+            await LoadAuditLogsPaged();
+        }
+    }
+
+    private async Task NextAuditPage()
+    {
+        if (_pagedAuditLogs?.HasNextPage == true)
+        {
+            _auditFilter.PageNumber++;
+            await LoadAuditLogsPaged();
+        }
+    }
+
+    private async Task HandleAuditSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            _auditFilter.PageNumber = 1;
+            await LoadAuditLogsPaged();
+        }
+    }
+
+    private async Task ResetAuditFilters()
+    {
+        _auditFilter = new() { PageNumber = 1, PageSize = 20 };
+        await LoadAuditLogsPaged();
+    }
+
+    private void FilterByTenantInLogs(Guid tenantId)
+    {
+        _auditFilter.TenantId = tenantId;
+        _auditFilter.PageNumber = 1;
+        _currentTab = "logs";
+        _ = LoadAuditLogsPaged();
+    }
+
+    private void OpenDiffModal(PetFlow.Domain.Entities.AuditLog log)
+    {
+        _selectedDiffLog = log;
+        _showDiffModal = true;
+    }
+
+    private string GetActionBadgeClass(string action)
+    {
+        return action switch
+        {
+            "Delete" => "bg-rose-100 text-rose-800",
+            "Create" => "bg-emerald-100 text-emerald-800",
+            "Update" => "bg-blue-100 text-blue-800",
+            "Restore" => "bg-indigo-100 text-indigo-800",
+            "Login" => "bg-purple-100 text-purple-800",
+            _ => "bg-slate-100 text-slate-700"
+        };
+    }
+
+    private string GetTenantName(Guid? tenantId)
+    {
+        if (!tenantId.HasValue || tenantId.Value == Guid.Empty) return "Global / Root";
+        var t = _tenants?.FirstOrDefault(x => x.Id == tenantId.Value);
+        return t?.Name ?? tenantId.Value.ToString().Substring(0, 8);
+    }
+
+    private string FormatJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return "Nenhum dado registrado neste estado.";
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return System.Text.Json.JsonSerializer.Serialize(doc.RootElement, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+        catch
+        {
+            return json;
+        }
+    }
+    #endregion
+
+    #region ADM-08: Live Error Tracker
+    private async Task LoadExceptionsPaged()
+    {
+        _isLoadingExceptions = true;
+        try
+        {
+            _exceptionSummary = await AuthService.GetSystemExceptionsSummary();
+            _pagedExceptions = await AuthService.GetSystemExceptionsPaged(_exceptionFilter);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar telemetria de erros: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isLoadingExceptions = false;
+        }
+    }
+
+    private async Task PreviousExceptionPage()
+    {
+        if (_pagedExceptions?.HasPreviousPage == true)
+        {
+            _exceptionFilter.PageNumber--;
+            await LoadExceptionsPaged();
+        }
+    }
+
+    private async Task NextExceptionPage()
+    {
+        if (_pagedExceptions?.HasNextPage == true)
+        {
+            _exceptionFilter.PageNumber++;
+            await LoadExceptionsPaged();
+        }
+    }
+
+    private async Task HandleExceptionSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            _exceptionFilter.PageNumber = 1;
+            await LoadExceptionsPaged();
+        }
+    }
+
+    private void ToggleStackTrace(Guid exceptionId)
+    {
+        if (_expandedExceptionId == exceptionId)
+            _expandedExceptionId = null;
+        else
+            _expandedExceptionId = exceptionId;
+    }
+
+    private void PromptResolveException(SystemExceptionDto exc)
+    {
+        _resolvingException = exc;
+        _resolutionNotes = string.Empty;
+        _showResolveModal = true;
+    }
+
+    private async Task ConfirmResolveException()
+    {
+        if (_resolvingException == null) return;
+        try
+        {
+            await AuthService.ResolveSystemException(_resolvingException.Id, _resolutionNotes);
+            Snackbar.Add("Incidente marcado como resolvido!", Severity.Success);
+            _showResolveModal = false;
+            await LoadExceptionsPaged();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Falha ao resolver incidente: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task PurgeOldExceptions()
+    {
+        try
+        {
+            var count = await AuthService.CleanupExceptionsAsync(30);
+            Snackbar.Add($"{count} incidentes antigos expurgados com sucesso.", Severity.Info);
+            await LoadExceptionsPaged();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao expurgar erros antigos: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task CopyToClipboard(string text)
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            Snackbar.Add("Copiado para a área de transferência!", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Não foi possível copiar automaticamente.", Severity.Warning);
+        }
+    }
+    #endregion
+
+    #region Planos, Impersonate & Mensagens Globais
+    private void OnPlanChanged(string plan)
+    {
+        if (_editingTenant == null) return;
+        _editingTenant.SubscriptionPlan = plan;
+        _editingTenant.MaxUsers = SubscriptionPlans.GetDefaultMaxUsers(plan);
+        _editingTenant.CustomSubscriptionPrice = SubscriptionPlans.GetDefaultPrice(plan);
+        
+        if (plan == SubscriptionPlans.Trial)
+        {
+            _editingTenant.TrialStartDate = DateTime.Today;
+            _editingTenant.TrialEndDate = DateTime.Today.AddDays(SubscriptionPlans.DefaultTrialDays);
+            _editingTenant.SubscriptionDueDate = _editingTenant.TrialEndDate;
+        }
+        else if (plan != SubscriptionPlans.Free)
+        {
+            _editingTenant.SubscriptionDueDate = DateTime.Today.AddMonths(1);
+        }
+    }
+
+    private async Task SaveSaaSChanges()
+    {
+        if (_editingTenant == null || _isProcessing) return;
+
+        _isProcessing = true;
+        try
+        {
+            await AuthService.UpdateTenantSaaS(_editingTenant.Id, _editingTenant);
+            Snackbar.Add("Configurações salvas com sucesso!", Severity.Success);
+            _showEditModal = false;
+            _tenants = await AuthService.GetTenants();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private async Task Impersonate(TenantDto tenant)
+    {
+        if (_isProcessing) return;
+
+        _isProcessing = true;
+        _processingId = tenant.Id;
+        StateHasChanged();
+
+        try
+        {
+            await AuthService.ImpersonateTenant(tenant.Id, tenant.Name);
+            Snackbar.Add($"Acesso de Suporte: Bem-vindo ao {tenant.Name}", Severity.Info);
+            NavigationManager.NavigateTo("/dashboard", forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Falha ao acessar estúdio: {ex.Message}", Severity.Error);
+            _isProcessing = false;
+            _processingId = Guid.Empty;
+        }
+    }
+
+    private void OpenEditModal(TenantDto tenant)
+    {
+        _editingTenant = new TenantDto
+        {
+            Id = tenant.Id,
+            Name = tenant.Name,
+            Active = tenant.Active,
+            MaxUsers = tenant.MaxUsers,
+            SubscriptionPlan = tenant.SubscriptionPlan,
+            SubscriptionStatus = tenant.SubscriptionStatus,
+            SubscriptionDueDate = tenant.SubscriptionDueDate,
+            CustomSubscriptionPrice = tenant.CustomSubscriptionPrice,
+            DiscountPercentage = tenant.DiscountPercentage,
+            DiscountUntil = tenant.DiscountUntil,
+            TrialStartDate = tenant.TrialStartDate,
+            TrialEndDate = tenant.TrialEndDate
+        };
+        _showEditModal = true;
+    }
+
+    private async Task CreateNotification()
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(_notificationTargetTenantId) && Guid.TryParse(_notificationTargetTenantId, out var targetId))
+            {
+                _newNotification.TargetTenantId = targetId;
+            }
+            else
+            {
+                _newNotification.TargetTenantId = null;
+            }
+
+            await AuthService.CreateNotification(_newNotification);
+            Snackbar.Add("Notificação enviada com sucesso!", Severity.Success);
+            _newNotification = new() { Type = "Info" };
+            _notificationTargetTenantId = "";
+            _notifications = await AuthService.GetAllNotifications();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao criar notificação: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DeleteNotification(Guid id)
+    {
+        await AuthService.DeleteNotification(id);
+        _notifications = await AuthService.GetAllNotifications();
+        Snackbar.Add("Notificação removida.", Severity.Info);
+    }
+
+    private async Task ToggleNotification(Guid id)
+    {
+        await AuthService.ToggleNotification(id);
+        _notifications = await AuthService.GetAllNotifications();
+    }
+
+    private async Task ForceLogoutAll()
+    {
+        try
+        {
+            await AuthService.ForceLogoutAll();
+            Snackbar.Add("Logout global executado com sucesso!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ForceLogoutTenant()
+    {
+        if (!_tenantToLogout.HasValue) return;
+        try
+        {
+            await AuthService.ForceLogoutTenant(_tenantToLogout.Value);
+            Snackbar.Add("Logout da clínica executado!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro: {ex.Message}", Severity.Error);
+        }
+    }
+    #endregion
+
+    #region ADM-09 & ADM-01: Telemetria, Quarentena & Hard Delete
+    private async Task LoadTelemetry()
+    {
+        _isLoadingTelemetry = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            _telemetry = await AuthService.GetSystemHealthTelemetry();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Falha ao carregar telemetria: {ex.Message}", Severity.Warning);
+        }
+        finally
+        {
+            _isLoadingTelemetry = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OpenQuarantineModal(TenantDto tenant)
+    {
+        _selectedTenantForQuarantine = tenant;
+        _quarantineReason = "";
+        _showQuarantineModal = true;
+    }
+
+    private async Task ConfirmQuarantine()
+    {
+        if (_selectedTenantForQuarantine == null || _isProcessing) return;
+        _isProcessing = true;
+        try
+        {
+            await AuthService.QuarantineTenant(_selectedTenantForQuarantine.Id, _quarantineReason);
+            Snackbar.Add($"Estúdio '{_selectedTenantForQuarantine.Name}' movido para quarentena por 30 dias.", Severity.Warning);
+            _showQuarantineModal = false;
+            _tenants = await AuthService.GetTenants();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao colocar em quarentena: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private async Task Unquarantine(TenantDto tenant)
+    {
+        if (_isProcessing) return;
+        _isProcessing = true;
+        try
+        {
+            await AuthService.UnquarantineTenant(tenant.Id);
+            Snackbar.Add($"Estúdio '{tenant.Name}' restaurado com sucesso!", Severity.Success);
+            _tenants = await AuthService.GetTenants();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao restaurar estúdio: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private void OpenHardDeleteModal(TenantDto tenant)
+    {
+        _selectedTenantForHardDelete = tenant;
+        _hardDeletePassword = "";
+        _hardDeleteConfirmation = "";
+        _showHardDeleteModal = true;
+    }
+
+    private async Task ConfirmHardDelete()
+    {
+        if (_selectedTenantForHardDelete == null || _isProcessing) return;
+
+        var expectedPhrase = $"CONFIRMAR EXCLUSAO DE {_selectedTenantForHardDelete.Name}";
+        if (_hardDeleteConfirmation.Trim() != expectedPhrase)
+        {
+            Snackbar.Add("Frase de confirmação incorreta. Digite exatamente como solicitado.", Severity.Error);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_hardDeletePassword))
+        {
+            Snackbar.Add("Informe sua senha de SuperAdmin para autorizar a exclusão.", Severity.Error);
+            return;
+        }
+
+        _isProcessing = true;
+        try
+        {
+            await AuthService.HardDeleteTenant(_selectedTenantForHardDelete.Id, _hardDeletePassword, _hardDeleteConfirmation.Trim());
+            Snackbar.Add($"Estúdio '{_selectedTenantForHardDelete.Name}' e todos os seus dados foram permanentemente excluídos.", Severity.Success);
+            _showHardDeleteModal = false;
+            _tenants = await AuthService.GetTenants();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Falha na exclusão definitiva: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+    #endregion
+
+    #region ADM-14, ADM-15, ADM-17 & ADM-10: Mobile-First, Chips, WhatsApp & Suporte Rápido
+    private IEnumerable<TenantDto> GetFilteredTenants()
+    {
+        if (_tenants == null) return Enumerable.Empty<TenantDto>();
+        var list = _tenants.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(_studioSearch))
+        {
+            var search = _studioSearch.Trim().ToLower();
+            list = list.Where(t => 
+                (t.Name != null && t.Name.ToLower().Contains(search)) ||
+                (t.Email != null && t.Email.ToLower().Contains(search)) ||
+                (t.Phone != null && t.Phone.Contains(search)) ||
+                (t.Document != null && t.Document.Contains(search)) ||
+                t.Id.ToString().Contains(search));
+        }
+
+        return _studioFilter switch
+        {
+            "active" => list.Where(t => t.Active && !t.IsInQuarantine),
+            "quarantine" => list.Where(t => t.IsInQuarantine),
+            "trial" => list.Where(t => t.SubscriptionPlan == SubscriptionPlans.Trial),
+            "overdue" => list.Where(t => t.SubscriptionDueDate.HasValue && t.SubscriptionDueDate.Value.Date < DateTime.Today),
+            _ => list
+        };
+    }
+
+    private string FormatWhatsAppUrl(string? rawPhone, string text)
+    {
+        if (string.IsNullOrWhiteSpace(rawPhone)) return "#";
+        var digitsOnly = new string(rawPhone.Where(char.IsDigit).ToArray());
+        if (!digitsOnly.StartsWith("55") && digitsOnly.Length <= 11)
+        {
+            digitsOnly = "55" + digitsOnly;
+        }
+        return $"https://wa.me/{digitsOnly}?text={Uri.EscapeDataString(text)}";
+    }
+
+    private void OpenWhatsAppDirect(TenantDto tenant)
+    {
+        var msg = $"Olá equipe do {tenant.Name}! Aqui é o suporte central do PetFlow. Como podemos ajudar hoje?";
+        var url = FormatWhatsAppUrl(tenant.Phone, msg);
+        if (url == "#")
+        {
+            Snackbar.Add("Este estúdio não possui telefone cadastrado.", Severity.Warning);
+            return;
+        }
+        _ = JSRuntime.InvokeVoidAsync("open", url, "_blank");
+    }
+
+    private void OpenBottomSheet(TenantDto tenant)
+    {
+        _bottomSheetTenant = tenant;
+        _showBottomSheet = true;
+    }
+
+    private void CloseBottomSheet()
+    {
+        _showBottomSheet = false;
+    }
+
+    private async Task OpenSupportKit(TenantDto tenant)
+    {
+        _supportKitTenant = tenant;
+        _generatedResetLink = null;
+        _selectedSupportUser = null;
+        _showSupportKitModal = true;
+        _isLoadingSupportUsers = true;
+        try
+        {
+            _supportUsers = await AuthService.GetTenantSupportUsers(tenant.Id);
+            _selectedSupportUser = _supportUsers.FirstOrDefault(u => u.Roles.Contains("Admin")) ?? _supportUsers.FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar usuários de suporte: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isLoadingSupportUsers = false;
+        }
+    }
+
+    private async Task GenerateMagicResetLink()
+    {
+        if (_supportKitTenant == null) return;
+        _isGeneratingResetLink = true;
+        try
+        {
+            _generatedResetLink = await AuthService.GenerateSupportResetLink(_supportKitTenant.Id, _selectedSupportUser?.Id);
+            Snackbar.Add("Magic Reset Link gerado com sucesso!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Falha ao gerar link: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isGeneratingResetLink = false;
+        }
+    }
+
+    private async Task ConfirmEmailManual(TenantSupportUserDto user)
+    {
+        if (_supportKitTenant == null) return;
+        try
+        {
+            await AuthService.ConfirmUserEmailManual(_supportKitTenant.Id, user.Id);
+            user.EmailConfirmed = true;
+            Snackbar.Add($"E-mail de {user.FullName} confirmado manualmente!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task UnlockAccount(TenantSupportUserDto user)
+    {
+        if (_supportKitTenant == null) return;
+        try
+        {
+            await AuthService.UnlockUserAccount(_supportKitTenant.Id, user.Id);
+            user.IsLockedOut = false;
+            Snackbar.Add($"Conta de {user.FullName} desbloqueada!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void SendResetLinkViaWhatsApp(SupportResetLinkDto linkDto)
+    {
+        var targetPhone = linkDto.PhoneNumber ?? _supportKitTenant?.Phone;
+        var url = FormatWhatsAppUrl(targetPhone, linkDto.SuggestedWhatsAppMessage);
+        if (url == "#")
+        {
+            Snackbar.Add("Telefone não disponível para envio automático. Copie o link acima.", Severity.Warning);
+            return;
+        }
+        _ = JSRuntime.InvokeVoidAsync("open", url, "_blank");
+    }
+    #endregion
+
+    #region ADM-04, ADM-06, ADM-12, ADM-13: Métricas SaaS, Churn, Upsell & Exportação
+    private async Task SwitchTab(string tab)
+    {
+        _currentTab = tab;
+        if (tab == "billing" && _saasOverview == null)
+        {
+            await LoadSaaSData();
+        }
+        else if (tab == "logs" && _pagedAuditLogs == null)
+        {
+            await LoadAuditLogsPaged();
+        }
+        else if (tab == "errors" && _pagedExceptions == null)
+        {
+            await LoadExceptionsPaged();
+        }
+    }
+
+    private async Task LoadSaaSData()
+    {
+        _isLoadingSaaS = true;
+        try
+        {
+            var overviewTask = AuthService.GetSaaSOverviewAsync();
+            var studiosTask = AuthService.GetSaaSStudiosAsync();
+            await Task.WhenAll(overviewTask, studiosTask);
+            _saasOverview = await overviewTask;
+            _saasStudios = await studiosTask;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar dados SaaS: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isLoadingSaaS = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task ExportSaaSCsv()
+    {
+        _isExportingCsv = true;
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("open", "api/saas/export-csv", "_blank");
+            Snackbar.Add("Relatório CSV gerado com sucesso!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao exportar CSV: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isExportingCsv = false;
+        }
+    }
+
+    private IEnumerable<PetFlow.Shared.DTOs.SaaS.StudioSaaSDetailDto> GetFilteredSaaSStudios()
+    {
+        if (_saasStudios == null) return Enumerable.Empty<PetFlow.Shared.DTOs.SaaS.StudioSaaSDetailDto>();
+
+        var query = _saasStudios.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(_saasSearch))
+        {
+            var search = _saasSearch.Trim().ToLowerInvariant();
+            query = query.Where(s =>
+                (s.TenantName?.ToLowerInvariant().Contains(search) ?? false) ||
+                (s.Document?.ToLowerInvariant().Contains(search) ?? false) ||
+                (s.Phone?.ToLowerInvariant().Contains(search) ?? false) ||
+                (s.SubscriptionPlan?.ToLowerInvariant().Contains(search) ?? false));
+        }
+
+        return _saasFilter switch
+        {
+            "churn" => query.Where(s => s.HealthStatus == "Risco de Churn"),
+            "upsell" => query.Where(s => s.IsQuotaNearOrFull),
+            "overdue" => query.Where(s => s.IsInGracePeriod || s.IsPaywallBlocked),
+            "quarantine" => query.Where(s => s.IsInQuarantine),
+            _ => query
+        };
+    }
+
+    private string GetPlanBadgeStyles(string? plan) => plan?.ToLowerInvariant() switch
+    {
+        "starter" or "basic" => "bg-blue-100 text-blue-700",
+        "pro" or "professional" => "bg-purple-100 text-purple-700",
+        "enterprise" => "bg-emerald-100 text-emerald-800",
+        "trial" => "bg-cyan-100 text-cyan-800",
+        _ => "bg-slate-100 text-slate-700"
+    };
+
+    private string GetHealthStatusStyles(string? status) => status switch
+    {
+        "Saudável" => "bg-emerald-100 text-emerald-800",
+        "Atenção" => "bg-amber-100 text-amber-800",
+        "Risco de Churn" => "bg-rose-100 text-rose-700 animate-pulse",
+        "Carência" => "bg-orange-100 text-orange-800 animate-pulse",
+        "Bloqueado" => "bg-rose-900 text-white",
+        "Quarentena" => "bg-slate-800 text-white",
+        _ => "bg-slate-100 text-slate-600"
+    };
+
+    private void OpenBillingModal(PetFlow.Shared.DTOs.SaaS.StudioSaaSDetailDto studio)
+    {
+        var tenant = _tenants?.FirstOrDefault(t => t.Id == studio.TenantId);
+        if (tenant != null)
+        {
+            OpenEditModal(tenant);
+        }
+    }
+
+    private void OpenWhatsAppUpsell(PetFlow.Shared.DTOs.SaaS.StudioSaaSDetailDto studio)
+    {
+        var phone = studio.Phone?.Replace("(", "").Replace(")", "").Replace("-", "").Replace(" ", "").Trim();
+        if (string.IsNullOrWhiteSpace(phone))
+        {
+            Snackbar.Add("Telefone não cadastrado para este estúdio.", Severity.Warning);
+            return;
+        }
+        if (!phone.StartsWith("55") && phone.Length >= 10 && phone.Length <= 11)
+            phone = "55" + phone;
+
+        var msg = Uri.EscapeDataString($"Olá Dr(a), vi que sua equipe no estúdio {studio.TenantName} atingiu a cota de {studio.MaxUsers} usuários do plano {studio.SubscriptionPlan}. Gostaria de conhecer o plano Pro/Enterprise com condições especiais para expandir seus atendimentos?");
+        var url = $"https://wa.me/{phone}?text={msg}";
+        _ = JSRuntime.InvokeVoidAsync("open", url, "_blank");
+    }
+
+    private void OpenWhatsAppBillingAlert(PetFlow.Shared.DTOs.SaaS.StudioSaaSDetailDto studio)
+    {
+        var phone = studio.Phone?.Replace("(", "").Replace(")", "").Replace("-", "").Replace(" ", "").Trim();
+        if (string.IsNullOrWhiteSpace(phone))
+        {
+            Snackbar.Add("Telefone não cadastrado para este estúdio.", Severity.Warning);
+            return;
+        }
+        if (!phone.StartsWith("55") && phone.Length >= 10 && phone.Length <= 11)
+            phone = "55" + phone;
+
+        var dueDate = studio.SubscriptionDueDate?.ToString("dd/MM/yyyy") ?? "pendente";
+        var msg = Uri.EscapeDataString($"Olá Dr(a), referente à assinatura do PetFlow para o estúdio {studio.TenantName}: identificamos pendência de vencimento em {dueDate}. Segue o link para regularização via Pix sem interrupção dos atendimentos.");
+        var url = $"https://wa.me/{phone}?text={msg}";
+        _ = JSRuntime.InvokeVoidAsync("open", url, "_blank");
+    }
+    #endregion
+}

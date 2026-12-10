@@ -1,0 +1,284 @@
+@page "/register"
+@layout EmptyLayout
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using PetFlow.Shared.DTOs.Auth
+@using PetFlow.Blazor.Services
+@using System.Linq
+@inject IAuthService AuthService
+@inject ClientSettingsService SettingsService
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+
+@{
+    var palette = SettingsService.ResolveActivePalette();
+    var primaryRgb = ClientSettingsService.HexToRgbString(palette.Primary, "255, 77, 28");
+    var secondaryRgb = ClientSettingsService.HexToRgbString(palette.Secondary, "16, 185, 129");
+}
+
+<PageTitle>Criar Conta — PetFlow</PageTitle>
+
+<style>
+    :root {
+        --sf-bg: @palette.Bg;
+        --sf-dot: @palette.Dot;
+        --sf-surface: @palette.Surface;
+        --sf-surface-2: @palette.Surface2;
+        --sf-border: @palette.Border;
+        --sf-ink: @palette.Ink;
+        --sf-muted: @palette.Muted;
+        --sf-visor: @palette.Visor;
+        --sf-visor-2: @palette.Visor2;
+        --sf-visor-ink: @palette.VisorInk;
+        --sf-primary: @palette.Primary;
+        --sf-primary-rgb: @primaryRgb;
+        --sf-secondary: @palette.Secondary;
+        --sf-secondary-rgb: @secondaryRgb;
+    }
+</style>
+
+<div class="min-h-screen flex items-center justify-center p-4 py-10">
+    <div class="w-full max-w-md">
+        <div class="sf-card rounded-[30px] p-2.5 shadow-2xl">
+            <div class="sf-visor rounded-[24px] p-7 sm:p-8 space-y-5">
+                <div class="flex items-center justify-between">
+                    <a href="/" class="text-[10px] font-mono uppercase tracking-[0.2em] text-white/60 hover:text-white transition-colors">
+                        ← Voltar ao Início
+                    </a>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                          style="background: rgba(var(--sf-secondary-rgb), 0.18); color: var(--sf-secondary);">
+                        30 DIAS GRÁTIS
+                    </span>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-md"
+                         style="background: var(--sf-primary)">
+                        <span class="text-white font-black text-sm tracking-tight">SF</span>
+                    </div>
+                    <div>
+                        <h1 class="text-2xl font-extrabold tracking-tight text-white">Criar Estúdio</h1>
+                        <p class="text-xs text-white/65">Configure seu ambiente no PetFlow em segundos.</p>
+                    </div>
+                </div>
+
+                @if (_errorMessages.Any())
+                {
+                    <div class="bg-rose-500/15 border border-rose-400/40 p-3.5 rounded-xl text-rose-100 text-xs space-y-1">
+                        <p class="font-bold">Atenção:</p>
+                        <ul class="list-disc list-inside space-y-0.5">
+                            @foreach (var error in _errorMessages)
+                            {
+                                <li>@error</li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                @if (_registrationSuccess)
+                {
+                    <div class="text-center py-4 space-y-4">
+                        <div class="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center"
+                             style="background: rgba(var(--sf-secondary-rgb), 0.18); color: var(--sf-secondary);">
+                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>
+                            </svg>
+                        </div>
+                        <h3 class="text-xl font-bold text-white">Verifique seu E-mail</h3>
+                        <p class="text-xs text-white/75 leading-relaxed">
+                            Enviamos um link de confirmação para <strong>@_registerRequest.Email</strong>.<br />
+                            Clique no link para ativar sua clínica.
+                        </p>
+                        <a href="login" class="sf-btn-primary inline-block px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-wider">
+                            Ir para o Login →
+                        </a>
+                    </div>
+                }
+                else
+                {
+                    <EditForm Model="@_registerRequest" OnValidSubmit="HandleRegister">
+                        <DataAnnotationsValidator />
+
+                        <div class="space-y-3.5">
+                            <div>
+                                <label class="block text-[11px] font-mono uppercase tracking-wider text-white/70 mb-1">Nome Completo / Responsável</label>
+                                <InputText @bind-Value="_registerRequest.FullName"
+                                           class="w-full px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-white/40 focus:border-white/45 outline-none"
+                                           placeholder="Dra. Ana Costa" />
+                                <ValidationMessage For="@(() => _registerRequest.FullName)" class="text-rose-400 text-xs mt-1" />
+                            </div>
+
+                            <div>
+                                <label class="block text-[11px] font-mono uppercase tracking-wider text-white/70 mb-1">E-mail</label>
+                                <InputText @bind-Value="_registerRequest.Email"
+                                           class="w-full px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-white/40 focus:border-white/45 outline-none"
+                                           placeholder="contato@seu-estudio.com.br" />
+                                <ValidationMessage For="@(() => _registerRequest.Email)" class="text-rose-400 text-xs mt-1" />
+                            </div>
+
+                            <div>
+                                <label class="block text-[11px] font-mono uppercase tracking-wider text-white/70 mb-1">Senha</label>
+                                <div class="relative">
+                                    <InputText type="@(_showPassword ? "text" : "password")"
+                                               @bind-Value="_registerRequest.Password"
+                                               class="w-full px-4 py-2.5 pr-10 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-white/40 focus:border-white/45 outline-none"
+                                               placeholder="••••••••" />
+                                    <button type="button"
+                                            @onclick="TogglePasswordVisibility"
+                                            class="absolute inset-y-0 right-0 pr-3 flex items-center text-white/50 hover:text-white cursor-pointer">
+                                        <span class="text-[10px] font-mono">@(_showPassword ? "OCULTAR" : "VER")</span>
+                                    </button>
+                                </div>
+                                <ValidationMessage For="@(() => _registerRequest.Password)" class="text-rose-400 text-xs mt-1" />
+                                <p class="text-[11px] text-white/50 mt-1.5">
+                                    Mín. 6 caracteres, com maiúscula, minúscula, número e símbolo (!@@#$%).
+                                </p>
+                            </div>
+
+                            <div>
+                                <label class="block text-[11px] font-mono uppercase tracking-wider text-white/70 mb-1">Confirmar Senha</label>
+                                <div class="relative">
+                                    <InputText type="@(_showConfirmPassword ? "text" : "password")"
+                                               @bind-Value="_registerRequest.ConfirmPassword"
+                                               class="w-full px-4 py-2.5 pr-10 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-white/40 focus:border-white/45 outline-none"
+                                               placeholder="••••••••" />
+                                    <button type="button"
+                                            @onclick="ToggleConfirmPasswordVisibility"
+                                            class="absolute inset-y-0 right-0 pr-3 flex items-center text-white/50 hover:text-white cursor-pointer">
+                                        <span class="text-[10px] font-mono">@(_showConfirmPassword ? "OCULTAR" : "VER")</span>
+                                    </button>
+                                </div>
+                                <ValidationMessage For="@(() => _registerRequest.ConfirmPassword)" class="text-rose-400 text-xs mt-1" />
+                            </div>
+
+                            <!-- LGPD Checkbox Obrigatório -->
+                            <div class="pt-1">
+                                <label class="flex items-start gap-2.5 cursor-pointer">
+                                    <input type="checkbox" @bind="_acceptedLgpd" class="mt-0.5 rounded bg-white/10 border-white/20 text-blue-500 focus:ring-0 cursor-pointer" />
+                                    <span class="text-xs text-white/80 leading-relaxed select-none">
+                                        Li e concordo com o <button type="button" @onclick="() => _showLgpdModal = true" class="underline font-bold text-white hover:text-white/90 cursor-pointer">Termo LGPD &amp; Segurança do Prontuário</button>.
+                                    </span>
+                                </label>
+                            </div>
+
+                            <button type="submit"
+                                    disabled="@_loading"
+                                    class="sf-btn-primary w-full font-bold py-3.5 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer mt-2">
+                                @if (_loading)
+                                {
+                                    <svg class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    <span>Preparando seu estúdio...</span>
+                                }
+                                else
+                                {
+                                    <span>Criar Conta Grátis →</span>
+                                }
+                            </button>
+                        </div>
+                    </EditForm>
+
+                    <div class="pt-4 border-t border-white/10 text-center text-xs text-white/65">
+                        Já possui conta?
+                        <a href="login" class="font-bold ml-1 hover:underline" style="color: var(--sf-primary)">Fazer Login</a>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (_showLgpdModal)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 space-y-4 max-h-[85vh] flex flex-col">
+            <div class="flex items-center justify-between border-b pb-3 border-gray-100">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl">🛡️</span>
+                    <div>
+                        <h3 class="font-bold text-gray-900 text-sm">Termo de Tratamento de Dados (LGPD) &amp; Segurança</h3>
+                        <p class="text-[11px] text-gray-500">Conformidade com a Lei Geral de Proteção de Dados (Lei 13.709/2018)</p>
+                    </div>
+                </div>
+                <button type="button" @onclick="() => _showLgpdModal = false" class="text-gray-400 hover:text-gray-600 text-lg cursor-pointer">✕</button>
+            </div>
+
+            <div class="overflow-y-auto text-xs text-gray-700 space-y-3 leading-relaxed pr-2">
+                <p><strong>1. DO OBJETO E NATUREZA DOS DADOS</strong><br />
+                O estúdio/clínica atua como <em>Controlador</em> dos dados cadastrais e de saúde dos seus pacientes, enquanto o PetFlow opera como <em>Operador de Software</em>, provendo infraestrutura em nuvem segura, isolamento multi-tenant lógico e armazenamento criptografado de prontuários eletrônicos.</p>
+
+                <p><strong>2. DA FINALIDADE DO TRATAMENTO (Art. 7º e 11 da LGPD)</strong><br />
+                Os dados são tratados com a finalidade exclusiva de:<br />
+                • Manutenção e guarda do prontuário fisioterapêutico/clínico em conformidade com as normas do COFFITO/CREFITO e CFM;<br />
+                • Gestão de agendamentos, frequências, evoluções diárias e faturamento de planos e serviços;<br />
+                • Comunicação de lembretes e confirmações de consultas diretamente aos pacientes titulares.</p>
+
+                <p><strong>3. DA SEGURANÇA E CONFIDENCIALIDADE</strong><br />
+                Todas as conexões são protegidas por criptografia TLS 1.3 em trânsito e criptografia AES-256 em repouso. O sistema conta com registro auditável de acessos (Audit Logs), assinaturas digitais com hash SHA-256 e políticas rigorosas de segregação de dados por estúdio.</p>
+
+                <p><strong>4. DOS DIREITOS DO TITULAR (Art. 18)</strong><br />
+                Garante-se ao titular de dados o direito de confirmação de existência de tratamento, acesso aos dados, correção de dados incompletos ou inexatos, anonimização ou bloqueio quando cabível, respeitados os prazos legais de guarda de prontuário de saúde.</p>
+            </div>
+
+            <div class="pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
+                <button type="button" @onclick="() => { _acceptedLgpd = true; _showLgpdModal = false; }" class="w-full py-2.5 rounded-xl text-white font-bold text-xs shadow-sm cursor-pointer" style="background-color: var(--sf-primary);">
+                    Concordo e Aceito os Termos
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private RegisterRequest _registerRequest = new();
+    private bool _loading = false;
+    private bool _registrationSuccess = false;
+    private List<string> _errorMessages = new();
+    private bool _showPassword = false;
+    private bool _showConfirmPassword = false;
+    private bool _acceptedLgpd = true;
+    private bool _showLgpdModal = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await SettingsService.LoadAppearanceOnlyAsync();
+    }
+
+    private void TogglePasswordVisibility() => _showPassword = !_showPassword;
+    private void ToggleConfirmPasswordVisibility() => _showConfirmPassword = !_showConfirmPassword;
+
+    private async Task HandleRegister()
+    {
+        _errorMessages.Clear();
+
+        if (!_acceptedLgpd)
+        {
+            _errorMessages.Add("Você precisa ler e aceitar o Termo de Tratamento de Dados (LGPD) para criar seu estúdio.");
+            return;
+        }
+
+        _loading = true;
+        try
+        {
+            await AuthService.Register(_registerRequest);
+            _registrationSuccess = true;
+            Snackbar.Add("Conta criada com sucesso! Verifique seu email.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            if (ex.Message.Contains("\n"))
+            {
+                _errorMessages = ex.Message.Split("\n").ToList();
+            }
+            else
+            {
+                _errorMessages.Add(ex.Message);
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

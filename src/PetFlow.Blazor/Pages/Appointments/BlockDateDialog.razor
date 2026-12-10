@@ -1,0 +1,231 @@
+@using PetFlow.Shared.DTOs.Schedule
+@using PetFlow.Shared.DTOs.Appointments
+@using PetFlow.Blazor.Models
+@using PetFlow.Domain.Entities
+@inject ISnackbar Snackbar
+
+@if (IsOpen)
+{
+    <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-xl shadow-xl w-full max-w-md animate-fade-in-up max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center p-6 border-b border-gray-100">
+                <h3 class="text-xl font-bold text-gray-800">Bloquear Agenda</h3>
+                <button @onclick="Close" class="text-gray-400 hover:text-gray-600 transition-colors">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <!-- Data e Hora -->
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Início</label>
+                        <input type="datetime-local" @bind="Model.Start" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Fim</label>
+                        <input type="datetime-local" @bind="Model.End" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                    </div>
+                </div>
+
+                <!-- Recorrência -->
+                <div class="border-t border-gray-100 pt-4">
+                    <div class="flex items-center gap-2 mb-3">
+                        <input type="checkbox" id="recurrence" @bind="Model.IsRecurrent" class="rounded text-blue-600 focus:ring-blue-500" />
+                        <label for="recurrence" class="text-sm font-medium text-gray-700 select-none">Repetir bloqueio?</label>
+                    </div>
+
+                    @if (Model.IsRecurrent)
+                    {
+                        <div class="space-y-3 bg-gray-50 p-3 rounded-lg">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-500 mb-2">Dias da semana</label>
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach (var day in Enum.GetValues<DayOfWeek>())
+                                    {
+                                        var isSelected = Model.SelectedDays.Contains(day);
+                                        <button class="w-8 h-8 rounded-full text-xs font-bold transition-all @(isSelected ? "bg-blue-600 text-white" : "bg-white border border-gray-300 text-gray-600 hover:bg-gray-100")"
+                                                @onclick="() => ToggleDay(day)">
+                                            @day.ToString().Substring(0, 1)
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Repetir até</label>
+                                <input type="date" @bind="Model.RecurrenceEnd" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Motivo (Opcional)</label>
+                    <input type="text" @bind="Model.Description" placeholder="Ex: Férias, Manutenção..." class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+                </div>
+
+                <!-- Aviso de Conflito -->
+                @if (conflictingCount > 0)
+                {
+                    <div class="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r mt-4">
+                        <div class="flex">
+                            <div class="flex-shrink-0">
+                                <svg class="h-5 w-5 text-amber-400" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
+                                </svg>
+                            </div>
+                            <div class="ml-3">
+                                <p class="text-sm text-amber-700 font-bold">
+                                    Atenção: @conflictingCount consulta(s) agendada(s) coincidem com este período!
+                                </p>
+                                <p class="text-xs text-amber-600 mt-1">
+                                    Ao prosseguir, você estará bloqueando horários que já possuem pacientes.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="p-6 border-t border-gray-100 flex justify-end space-x-3 bg-gray-50 rounded-b-xl">
+                <button @onclick="Close" class="px-4 py-2 text-gray-700 hover:bg-gray-200 rounded-lg transition-colors font-medium">
+                    Cancelar
+                </button>
+                <button @onclick="Save" class="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5 font-medium flex items-center">
+                    @(conflictingCount > 0 ? "Confirmar Bloqueio" : "Bloquear")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public BlockScheduleForm Model { get; set; } = new();
+    [Parameter] public EventCallback<BlockScheduleForm> OnSave { get; set; }
+    [Parameter] public List<AppointmentDto> ExistingAppointments { get; set; } = new();
+
+    private int conflictingCount = 0;
+    private bool hasCheckedConflicts = false;
+
+    protected override void OnParametersSet()
+    {
+        if (IsOpen && !hasCheckedConflicts)
+        {
+            // Reset conflict check when opening
+            conflictingCount = 0;
+            hasCheckedConflicts = false; // We only check on Save usually, but maybe reactive?
+            // Actually, best to check on IsOpen=true if model is set, but model changes.
+        }
+    }
+
+    private void ToggleDay(DayOfWeek day)
+    {
+        if (Model.SelectedDays.Contains(day))
+            Model.SelectedDays.Remove(day);
+        else
+            Model.SelectedDays.Add(day);
+            
+        // Reset check if user changes recurrence
+        hasCheckedConflicts = false;
+        conflictingCount = 0;
+    }
+
+    private async Task Close()
+    {
+        IsOpen = false;
+        hasCheckedConflicts = false;
+        conflictingCount = 0;
+        await IsOpenChanged.InvokeAsync(false);
+    }
+
+    private async Task Save()
+    {
+        if (Model.End <= Model.Start)
+        {
+            Snackbar.Add("A data final deve ser maior que a inicial.", Severity.Warning);
+            return;
+        }
+
+        if (Model.IsRecurrent)
+        {
+            if (!Model.RecurrenceEnd.HasValue || Model.RecurrenceEnd.Value <= Model.Start)
+            {
+                Snackbar.Add("Selecione uma data final válida para a repetição.", Severity.Warning);
+                return;
+            }
+            if (!Model.SelectedDays.Any())
+            {
+                Snackbar.Add("Selecione pelo menos um dia da semana.", Severity.Warning);
+                return;
+            }
+        }
+
+        // Check conflicts BEFORE saving
+        if (!hasCheckedConflicts)
+        {
+            CheckConflicts();
+            hasCheckedConflicts = true;
+            if (conflictingCount > 0)
+            {
+                // Stop to show warning first
+                return; 
+            }
+        }
+
+        await OnSave.InvokeAsync(Model);
+        
+        // Reset after save
+        hasCheckedConflicts = false;
+        conflictingCount = 0;
+    }
+
+    private void CheckConflicts()
+    {
+        conflictingCount = 0;
+        var blocks = GenerateBlockInstances();
+        
+        foreach (var block in blocks)
+        {
+            var conflicts = ExistingAppointments.Where(a => 
+                a.Start < block.End && a.End > block.Start && 
+                a.Status != AppointmentStatus.Canceled
+            );
+            conflictingCount += conflicts.Count();
+        }
+    }
+
+    private List<(DateTime Start, DateTime End)> GenerateBlockInstances()
+    {
+        var list = new List<(DateTime, DateTime)>();
+        
+        if (!Model.IsRecurrent)
+        {
+            list.Add((Model.Start, Model.End));
+            return list;
+        }
+
+        // Recurrence generation
+        var current = Model.Start.Date;
+        var endRecurrence = Model.RecurrenceEnd!.Value.Date.AddDays(1).AddSeconds(-1);
+        var duration = Model.End - Model.Start;
+        var timeStart = Model.Start.TimeOfDay;
+
+        while (current <= endRecurrence)
+        {
+            if (Model.SelectedDays.Contains(current.DayOfWeek))
+            {
+                var blockStart = current.Add(timeStart);
+                var blockEnd = blockStart.Add(duration);
+                list.Add((blockStart, blockEnd));
+            }
+            current = current.AddDays(1);
+        }
+
+        return list;
+    }
+}

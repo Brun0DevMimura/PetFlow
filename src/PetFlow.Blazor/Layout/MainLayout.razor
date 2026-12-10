@@ -1,0 +1,322 @@
+@inherits LayoutComponentBase
+@using PetFlow.Blazor.Services
+@inject IAuthService AuthService
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+@inject INavigationService NavService
+@inject ClientSettingsService SettingsService
+@inject IJSRuntime JS
+@implements IDisposable
+
+@{
+    var palette = SettingsService.ResolveActivePalette();
+    var primaryRgb = ClientSettingsService.HexToRgbString(palette.Primary, "255, 77, 28");
+    var secondaryRgb = ClientSettingsService.HexToRgbString(palette.Secondary, "16, 185, 129");
+}
+
+<HeadContent>
+    <title>@SettingsService.AppTitle</title>
+    <meta name="theme-color" content="@palette.Visor" />
+    @if (!string.IsNullOrEmpty(SettingsService.LogoUrl))
+    {
+        <link rel="icon" type="image/png" href="@SettingsService.GetFullLogoUrl()" />
+    }
+</HeadContent>
+
+<style>
+    :root {
+        --sf-bg: @palette.Bg;
+        --sf-dot: @palette.Dot;
+        --sf-surface: @palette.Surface;
+        --sf-surface-2: @palette.Surface2;
+        --sf-border: @palette.Border;
+        --sf-ink: @palette.Ink;
+        --sf-muted: @palette.Muted;
+        --sf-visor: @palette.Visor;
+        --sf-visor-2: @palette.Visor2;
+        --sf-visor-ink: @palette.VisorInk;
+        --sf-primary: @palette.Primary;
+        --sf-primary-rgb: @primaryRgb;
+        --sf-secondary: @palette.Secondary;
+        --sf-secondary-rgb: @secondaryRgb;
+    }
+
+    /* Harmonização automática dos utilitários legados com a paleta ativa do usuário */
+    .text-blue-600, .md\:text-blue-600, .text-blue-700 { color: var(--sf-primary) !important; }
+    .bg-blue-600, .bg-blue-500 { background-color: var(--sf-primary) !important; }
+    .border-blue-600, .border-blue-500 { border-color: var(--sf-primary) !important; }
+    .from-blue-500, .from-blue-600 { --tw-gradient-from: var(--sf-primary) !important; }
+    .to-blue-600, .to-indigo-600 { --tw-gradient-to: var(--sf-secondary) !important; }
+    .hover\:bg-blue-700:hover { filter: brightness(0.93); background-color: var(--sf-primary) !important; }
+    .hover\:text-blue-700:hover { color: var(--sf-secondary) !important; }
+
+    .nav-link.active {
+        background-color: rgba(var(--sf-primary-rgb), 0.13) !important;
+        color: var(--sf-primary) !important;
+        box-shadow: inset 3px 0 0 var(--sf-primary);
+    }
+
+    .nav-link:hover {
+        color: var(--sf-primary) !important;
+        background-color: rgba(var(--sf-primary-rgb), 0.06) !important;
+    }
+</style>
+
+<UpdateNotifier />
+
+<div class="min-h-screen max-w-full overflow-x-clip @(palette.IsDark ? "sf-dark-mode" : "")">
+    <AuthorizeView>
+        <Authorized>
+            <!-- DOCK SUPERIOR ADAPTIVE KINETIC -->
+            <header class="fixed top-0 left-0 right-0 z-30 border-b backdrop-blur-md transition-colors"
+                    style="background: color-mix(in srgb, var(--sf-surface) 90%, transparent); border-color: var(--sf-border);">
+                <div class="flex items-center justify-between px-3 py-2 sm:px-5 sm:py-2.5 max-w-7xl 2xl:max-w-[1600px] mx-auto gap-3">
+                    <!-- Esquerda: Botão Gaveta + Navegação PWA Voltar/Avançar + Identidade Esculpida -->
+                    <div class="flex items-center gap-1.5 sm:gap-3 min-w-0">
+                        <button @onclick="DrawerToggle"
+                                class="sf-btn-tactile p-2 rounded-xl focus:outline-none cursor-pointer shrink-0"
+                                title="Menu Lateral">
+                            <svg class="w-5 h-5" style="color: var(--sf-ink)" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                            </svg>
+                        </button>
+
+                        <!-- TH2-06: Botões Voltar e Avançar (especialmente úteis no modo PWA instalado) -->
+                        <div class="flex items-center gap-0.5 rounded-xl p-0.5 border shrink-0" style="background: var(--sf-surface-2); border-color: var(--sf-border);">
+                            <button type="button" @onclick="NavigateBackAsync"
+                                    class="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                                    style="color: var(--sf-ink)"
+                                    title="Voltar à tela anterior"
+                                    aria-label="Voltar à tela anterior">
+                                <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 19l-7-7 7-7" />
+                                </svg>
+                            </button>
+                            <button type="button" @onclick="NavigateForwardAsync"
+                                    class="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                                    style="color: var(--sf-ink)"
+                                    title="Avançar para a tela seguinte"
+                                    aria-label="Avançar para a tela seguinte">
+                                <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M9 5l7 7-7 7" />
+                                </svg>
+                            </button>
+                        </div>
+
+                        <div @onclick='() => NavigationManager.NavigateTo("/dashboard")'
+                             class="flex items-center gap-2 cursor-pointer min-w-0 group">
+                            <div class="w-8 h-8 rounded-xl flex items-center justify-center overflow-hidden shrink-0 shadow-xs transition-transform group-hover:scale-105"
+                                 style="background: @(string.IsNullOrEmpty(SettingsService.LogoUrl) ? "var(--sf-primary)" : "var(--sf-surface)")">
+                                @if (!string.IsNullOrEmpty(SettingsService.LogoUrl))
+                                {
+                                    <img src="@SettingsService.GetFullLogoUrl()" class="w-full h-full object-contain" alt="Logo" />
+                                }
+                                else
+                                {
+                                    <span class="text-white font-black text-xs tracking-tighter">@GetClinicInitials()</span>
+                                }
+                            </div>
+                            <div class="leading-tight min-w-0">
+                                <h1 class="text-sm sm:text-base font-extrabold tracking-tight truncate max-w-[115px] sm:max-w-[220px]"
+                                    style="color: var(--sf-ink)">
+                                    @SettingsService.AppTitle
+                                </h1>
+                                <span class="hidden sm:block text-[10px] font-mono uppercase tracking-widest"
+                                      style="color: var(--sf-muted)">
+                                    Gestão Clínica Inteligente
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Direita: Botão SecretarIA Desktop + Saudação + Sino + Sair -->
+                    <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+                        <!-- TH2-07: Botão de acesso direto à SecretarIA no Desktop -->
+                        <button type="button" @onclick="OpenSecretarIaDesktopAsync"
+                                class="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl sf-visor text-white text-xs font-bold cursor-pointer hover:opacity-95 active:scale-[0.98] transition-all shadow-sm"
+                                title="Abrir SecretarIA (Ctrl+K)">
+                            <span class="w-2 h-2 rounded-full animate-pulse" style="background: var(--sf-secondary)"></span>
+                            <span>SecretarIA</span>
+                            <kbd class="px-1.5 py-0.5 text-[10px] font-mono rounded bg-white/15 text-white/90">Ctrl+K</kbd>
+                        </button>
+
+                        <span class="text-xs font-semibold hidden lg:inline truncate max-w-[140px]" style="color: var(--sf-muted)">
+                            Olá, @(SettingsService.Nickname ?? context.User.Identity?.Name)
+                        </span>
+
+                        <PetFlow.Blazor.Components.Notifications.NotificationBell />
+
+                        <button @onclick="Logout"
+                                class="p-2 rounded-xl transition-colors hover:text-rose-500 cursor-pointer"
+                                style="color: var(--sf-muted)"
+                                title="Sair do sistema">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <!-- GAVETA LATERAL ESCULPIDA -->
+            <aside class="@GetSidebarClasses() fixed top-[50px] sm:top-[57px] left-0 z-50 w-72 border-r transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] h-[calc(100vh-50px)] sm:h-[calc(100vh-57px)] overflow-y-auto shadow-2xl custom-scrollbar"
+                   style="background: var(--sf-surface); border-color: var(--sf-border);">
+                <div class="flex items-center justify-between p-4 border-b" style="border-color: var(--sf-border)">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center overflow-hidden shrink-0 shadow-sm"
+                             style="background: @(string.IsNullOrEmpty(SettingsService.LogoUrl) ? "var(--sf-primary)" : "var(--sf-surface-2)")">
+                            @if (!string.IsNullOrEmpty(SettingsService.LogoUrl))
+                            {
+                                <img src="@SettingsService.GetFullLogoUrl()" class="w-full h-full object-contain" alt="Logo" />
+                            }
+                            else
+                            {
+                                <span class="text-white font-black text-sm tracking-tight">@GetClinicInitials()</span>
+                            }
+                        </div>
+                        <div class="min-w-0">
+                            <p class="font-extrabold text-sm truncate" style="color: var(--sf-ink)">@SettingsService.SidebarTitle</p>
+                            <p class="text-[11px] font-mono truncate" style="color: var(--sf-muted)">@palette.Label</p>
+                        </div>
+                    </div>
+                    <button @onclick="DrawerToggle" class="sf-btn-tactile p-1.5 rounded-lg cursor-pointer">
+                        <svg class="w-4 h-4" style="color: var(--sf-muted)" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                <NavMenu />
+            </aside>
+
+            @if (_drawerOpen)
+            {
+                <div @onclick="DrawerToggle" class="fixed inset-0 bg-slate-950/45 backdrop-blur-xs z-40 transition-opacity top-0"></div>
+            }
+
+            <!-- Mobile Bottom Bar & Barra Rápida Lateral Retrátil (P2 / TH2-17) -->
+            <MobileBottomBar OnOpenDrawer="DrawerToggle" IsDrawerActive="_drawerOpen" />
+            <PetFlow.Blazor.Components.Navigation.MobileEdgeDock />
+            <!-- AI-01/02/03: PetFlow SecretarIA Multimodal In-App -->
+            <PetFlow.Blazor.Components.Copilot.CopilotWidget />
+        </Authorized>
+    </AuthorizeView>
+
+    <main class="pt-[50px] sm:pt-[57px] pb-24 md:pb-6 min-h-screen w-full">
+        <PetFlow.Blazor.Components.ImpersonateBanner />
+        <PetFlow.Blazor.Components.PaywallBanner />
+        <PetFlow.Blazor.Components.LgpdPendingBanner />
+        <PetFlow.Blazor.Components.SystemNotificationBanner />
+        @Body
+
+        <!-- Botão Voltar ao Topo (Safe Area Mobile) -->
+        <button class="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 md:right-6 p-3 sf-btn-primary rounded-full shadow-lg transition-all duration-300 z-30 hover:scale-110 active:scale-95 @(_showBackToTop ? "opacity-100 translate-y-0" : "opacity-0 translate-y-10 pointer-events-none")"
+                @onclick="ScrollToTop"
+                title="Voltar ao topo">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5 10l7-7m0 0l7 7m-7-7v18" />
+            </svg>
+        </button>
+    </main>
+
+    <SnackbarProvider />
+</div>
+
+@code {
+    private bool _drawerOpen = false;
+    private bool _showBackToTop = false;
+    private DotNetObjectReference<MainLayout>? _objRef;
+
+    protected override async Task OnInitializedAsync()
+    {
+        NavService.OnNavigate += CloseDrawer;
+        SettingsService.OnChange += StateHasChanged;
+        await SettingsService.LoadSettingsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _objRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("registerScrollListener", _objRef);
+        }
+    }
+
+    [JSInvokable]
+    public void OnWindowScroll(double scrollY)
+    {
+        var shouldShow = scrollY > 300;
+        if (shouldShow != _showBackToTop)
+        {
+            _showBackToTop = shouldShow;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ScrollToTop()
+    {
+        await JS.InvokeVoidAsync("scrollToTop");
+    }
+
+    private async Task NavigateBackAsync()
+    {
+        try { await JS.InvokeVoidAsync("studioHistory.back"); } catch { }
+    }
+
+    private async Task NavigateForwardAsync()
+    {
+        try { await JS.InvokeVoidAsync("studioHistory.forward"); } catch { }
+    }
+
+    private async Task OpenSecretarIaDesktopAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("copilotMedia.triggerToggle");
+        }
+        catch
+        {
+            NavigationManager.NavigateTo("/secretaria");
+        }
+    }
+
+    private string GetClinicInitials()
+    {
+        var title = SettingsService.AppTitle;
+        if (string.IsNullOrWhiteSpace(title)) return "SF";
+        var words = title.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 1)
+            return words[0].Length >= 2 ? words[0][..2].ToUpperInvariant() : words[0].ToUpperInvariant();
+        return $"{words[0][0]}{words[1][0]}".ToUpperInvariant();
+    }
+
+    private string GetSidebarClasses()
+    {
+        return _drawerOpen ? "translate-x-0" : "-translate-x-full";
+    }
+
+    void DrawerToggle()
+    {
+        _drawerOpen = !_drawerOpen;
+    }
+
+    void CloseDrawer()
+    {
+        _drawerOpen = false;
+        StateHasChanged();
+    }
+
+    async Task Logout()
+    {
+        await AuthService.Logout();
+        NavigationManager.NavigateTo("login");
+    }
+
+    public void Dispose()
+    {
+        NavService.OnNavigate -= CloseDrawer;
+        SettingsService.OnChange -= StateHasChanged;
+        _ = JS.InvokeVoidAsync("unregisterScrollListener");
+        _objRef?.Dispose();
+    }
+}

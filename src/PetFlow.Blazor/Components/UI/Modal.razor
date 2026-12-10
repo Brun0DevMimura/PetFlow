@@ -1,0 +1,152 @@
+@* Componente Modal/Dialog Adaptive Kinetic com suporte Mobile-Native (dvh + overscroll-contain + History API UI-07) *@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@if (IsOpen)
+{
+    <div class="fixed inset-0 z-50 overflow-hidden overscroll-contain" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+        <div class="flex items-end sm:items-center justify-center h-[100dvh] p-3 sm:p-4 pb-5 sm:pb-4 text-center">
+            <!-- Backdrop -->
+            <div class="fixed inset-0 bg-slate-950/55 backdrop-blur-[3px] transition-opacity"
+                 @onclick="HandleBackdropClick"></div>
+
+            <!-- Painel Esculpido do Modal (altura travada + respiro inferior mobile + zero overflow externo) -->
+            <div class="@GetModalClasses()"
+                 style="background: var(--sf-surface); border-color: var(--sf-border); color: var(--sf-ink);"
+                 @attributes="AdditionalAttributes">
+                @if (!string.IsNullOrEmpty(Title) || ShowCloseButton)
+                {
+                    <div class="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-b flex items-center justify-between gap-3"
+                         style="background: var(--sf-surface); border-color: var(--sf-border);">
+                        <h3 class="text-base sm:text-lg font-extrabold tracking-tight truncate" style="color: var(--sf-ink)" id="modal-title">
+                            @Title
+                        </h3>
+                        @if (ShowCloseButton)
+                        {
+                            <button type="button"
+                                    class="sf-btn-tactile rounded-xl p-1.5 focus:outline-none cursor-pointer shrink-0"
+                                    @onclick="Close"
+                                    title="Fechar">
+                                <svg class="h-4 w-4" style="color: var(--sf-muted)" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                            </button>
+                        }
+                    </div>
+                }
+
+                @if (HeaderTabs != null)
+                {
+                    <div class="shrink-0 px-4 sm:px-6 border-b overflow-x-auto scrollbar-none"
+                         style="background: var(--sf-surface); border-color: var(--sf-border);">
+                        @HeaderTabs
+                    </div>
+                }
+
+                <!-- Conteúdo interno com rolagem contida (flex-1 min-h-0) -->
+                <div class="flex-1 min-h-0 px-4 sm:px-6 py-4 overflow-y-auto overflow-x-hidden overscroll-contain custom-scrollbar">
+                    @ChildContent
+                </div>
+
+                @if (Footer != null)
+                {
+                    <div class="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-t flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-3 pb-safe"
+                         style="background: var(--sf-surface-2); border-color: var(--sf-border);">
+                        @Footer
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? HeaderTabs { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public bool ShowCloseButton { get; set; } = true;
+    [Parameter] public bool CloseOnBackdropClick { get; set; } = true;
+    [Parameter] public string Size { get; set; } = "medium"; // small, medium, large, xl
+    [Parameter] public string AdditionalClasses { get; set; } = "";
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private readonly string _modalId = Guid.NewGuid().ToString("N");
+    private bool _wasOpen;
+    private DotNetObjectReference<Modal>? _dotNetRef;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (IsOpen && !_wasOpen)
+        {
+            _wasOpen = true;
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            try { await JS.InvokeVoidAsync("studioFlowModalHistory.push", _modalId, _dotNetRef); } catch { }
+        }
+        else if (!IsOpen && _wasOpen)
+        {
+            _wasOpen = false;
+            try { await JS.InvokeVoidAsync("studioFlowModalHistory.pop", _modalId); } catch { }
+        }
+    }
+
+    [JSInvokable]
+    public async Task CloseFromHistory()
+    {
+        if (!IsOpen) return;
+        _wasOpen = false;
+        IsOpen = false;
+        await IsOpenChanged.InvokeAsync(IsOpen);
+        await OnClose.InvokeAsync();
+        StateHasChanged();
+    }
+
+    private async Task Close()
+    {
+        IsOpen = false;
+        if (_wasOpen)
+        {
+            _wasOpen = false;
+            try { await JS.InvokeVoidAsync("studioFlowModalHistory.pop", _modalId); } catch { }
+        }
+        await IsOpenChanged.InvokeAsync(IsOpen);
+        await OnClose.InvokeAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_wasOpen)
+        {
+            _wasOpen = false;
+            try { await JS.InvokeVoidAsync("studioFlowModalHistory.pop", _modalId); } catch { }
+        }
+        _dotNetRef?.Dispose();
+    }
+
+    private async Task HandleBackdropClick()
+    {
+        if (CloseOnBackdropClick)
+        {
+            await Close();
+        }
+    }
+
+    private string GetModalClasses()
+    {
+        var baseClasses = "relative z-50 w-full max-w-full max-h-[88dvh] sm:max-h-[85dvh] flex flex-col rounded-[22px] text-left overflow-hidden shadow-2xl border transition-all";
+
+        var sizeClasses = Size switch
+        {
+            "small" => "sm:max-w-sm",
+            "large" => "sm:max-w-3xl",
+            "xl" => "sm:max-w-5xl",
+            _ => "sm:max-w-lg"
+        };
+
+        return $"{baseClasses} {sizeClasses} {AdditionalClasses}".Trim();
+    }
+}

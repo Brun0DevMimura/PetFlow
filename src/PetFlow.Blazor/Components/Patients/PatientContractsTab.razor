@@ -1,0 +1,125 @@
+@using PetFlow.Shared.DTOs.Compliance
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject NavigationManager NavigationManager
+
+<div class="space-y-4 p-1">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-blue-50/70 rounded-xl border border-blue-100">
+        <div>
+            <h3 class="font-bold text-gray-800 text-sm">Contratos Eletrônicos & Assinatura Digital</h3>
+            <p class="text-xs text-gray-500">Documentos assinados com registro auditável de hash SHA-256 e timestamp.</p>
+        </div>
+        <div class="flex items-center gap-2">
+            <button type="button" @onclick="CopyPatientContractLink" class="px-3 py-1.5 bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 rounded-lg text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer" title="Copiar link para o paciente assinar pelo celular">
+                <span>🔗</span> Copiar Link
+            </button>
+            <button type="button" @onclick="GoToNewContract" class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer">
+                <span>✍️</span> Assinar Agora
+            </button>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="flex justify-center py-8">
+            <div class="animate-spin rounded-full h-7 w-7 border-b-2 border-blue-600"></div>
+        </div>
+    }
+    else if (!contracts.Any())
+    {
+        <div class="p-8 text-center bg-gray-50 rounded-xl border border-dashed border-gray-200 space-y-2">
+            <div class="w-10 h-10 mx-auto rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-lg">📄</div>
+            <p class="text-sm font-semibold text-gray-700">Nenhum contrato assinado por @(string.IsNullOrWhiteSpace(PatientName) ? "este paciente" : PatientName).</p>
+            <p class="text-xs text-gray-400">Clique em "Assinar Agora" ou envie o link de assinatura digital.</p>
+        </div>
+    }
+    else
+    {
+        <div class="space-y-3">
+            @foreach (var c in contracts)
+            {
+                <div class="p-4 rounded-xl border border-gray-200 bg-white shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="space-y-1">
+                        <div class="font-bold text-sm text-gray-900">@c.Title</div>
+                        <div class="text-xs text-gray-500">Signatário: <strong class="text-gray-700">@c.SignerName</strong> • Assinado em @c.SignedAt.ToLocalTime().ToString("dd/MM/yyyy 'às' HH:mm")</div>
+                        <div class="text-[10px] font-mono text-gray-400 break-all">SHA-256: @c.DocumentHashSha256</div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        @if (!string.IsNullOrWhiteSpace(c.SignatureDataUrl))
+                        {
+                            <img src="@c.SignatureDataUrl" class="h-10 border border-gray-200 rounded p-0.5 bg-white max-w-[120px]" alt="Assinatura" />
+                        }
+                        <button type="button" @onclick="() => DownloadPdf(c)" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer">
+                            <span>📄</span> PDF
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid PatientId { get; set; }
+    [Parameter] public string? PatientName { get; set; }
+
+    private List<PatientContractDto> contracts = new();
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (PatientId != Guid.Empty)
+        {
+            await Load();
+        }
+    }
+
+    private async Task Load()
+    {
+        if (PatientId == Guid.Empty) return;
+        try
+        {
+            isLoading = true;
+            contracts = await Http.GetFromJsonAsync<List<PatientContractDto>>($"api/compliance/contracts?patientId={PatientId}") ?? new();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar contratos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void GoToNewContract()
+    {
+        NavigationManager.NavigateTo($"contracts?patientId={PatientId}");
+    }
+
+    private async Task CopyPatientContractLink()
+    {
+        var baseUri = NavigationManager.BaseUri.TrimEnd('/');
+        var link = $"{baseUri}/contracts?patientId={PatientId}";
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", link);
+        Snackbar.Add("Link do contrato copiado para a área de transferência!", Severity.Success);
+    }
+
+    private async Task DownloadPdf(PatientContractDto c)
+    {
+        var html = $@"
+            <h1>{c.Title}</h1>
+            <p style='margin-top:8px;color:#475569;'>Paciente: <strong>{c.PatientName}</strong> | Signatário: <strong>{c.SignerName}</strong></p>
+            <div style='margin:20px 0;white-space:pre-wrap;line-height:1.6;'>{System.Net.WebUtility.HtmlEncode(c.ContractBody)}</div>
+            <div style='margin-top:30px;border-top:1px solid #cbd5e1;padding-top:16px;'>
+                <img src='{c.SignatureDataUrl}' style='max-height:90px;' />
+                <p style='font-size:12px;margin-top:6px;'>Assinado eletronicamente em {c.SignedAt.ToLocalTime():dd/MM/yyyy HH:mm:ss}</p>
+                <p style='font-size:10px;color:#64748b;font-family:monospace;'>Hash de Integridade SHA-256: {c.DocumentHashSha256}</p>
+            </div>";
+        await JS.InvokeVoidAsync("generateReceiptPdf", html, $"Contrato_{c.PatientName}.pdf");
+    }
+}

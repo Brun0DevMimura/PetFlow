@@ -1,0 +1,382 @@
+@using PetFlow.Shared.DTOs.Patients
+@using System.Text
+@using System.Globalization
+
+<div class="relative w-full">
+    @if (!string.IsNullOrEmpty(Label))
+    {
+        <label class="block text-sm font-medium text-gray-700 mb-1">
+            @Label
+            @if (Required)
+            {
+                <span class="text-red-500">*</span>
+            }
+        </label>
+    }
+
+    <!-- Trigger Box -->
+    <div class="relative">
+        <div role="button"
+             tabindex="@(Disabled ? -1 : 0)"
+             @onclick="ToggleDropdown"
+             @onkeydown="HandleTriggerKeyDown"
+             class="w-full text-left bg-white border @(isOpen ? "border-blue-500 ring-2 ring-blue-100" : "border-gray-300 hover:border-gray-400") @(Disabled ? "bg-gray-100 cursor-not-allowed opacity-75" : "cursor-pointer") rounded-lg px-3 py-2.5 shadow-sm flex items-center justify-between transition-all focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 select-none">
+            
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                @if (SelectedPatient != null)
+                {
+                    <div class="w-7 h-7 rounded-full @GetAvatarColor(SelectedPatient.FullName) flex items-center justify-center text-white font-bold text-[10px] flex-shrink-0 shadow-xs">
+                        @GetInitials(SelectedPatient.FullName)
+                    </div>
+                    <div class="flex flex-col min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 truncate">
+                            <span class="text-sm font-semibold text-gray-900 truncate">@SelectedPatient.FullName</span>
+                            @if (!string.IsNullOrWhiteSpace(SelectedPatient.Nickname))
+                            {
+                                <span class="text-xs text-gray-400 italic flex-shrink-0">(@SelectedPatient.Nickname)</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(SelectedPatient.Phone))
+                        {
+                            <span class="text-xs text-gray-500 truncate">@SelectedPatient.Phone</span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="flex items-center gap-2 text-gray-400">
+                        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                        <span class="text-sm">@(Placeholder ?? "Pesquisar ou selecionar paciente...")</span>
+                    </div>
+                }
+            </div>
+
+            <div class="flex items-center gap-1 ml-2 flex-shrink-0">
+                @if (SelectedPatient != null && !Disabled)
+                {
+                    <button type="button" 
+                            @onclick="ClearSelection"
+                            @onclick:stopPropagation="true"
+                            title="Limpar seleção"
+                            class="p-1 hover:bg-gray-100 rounded-full text-gray-400 hover:text-gray-600 transition-colors">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                }
+                <svg class="w-4 h-4 text-gray-400 transition-transform duration-200 @(isOpen ? "rotate-180 text-blue-600" : "")" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(HelperText))
+    {
+        <p class="mt-1 text-xs text-gray-500">@HelperText</p>
+    }
+
+    <!-- Dropdown Overlay Backdrop -->
+    @if (isOpen)
+    {
+        <div class="fixed inset-0 z-40" @onclick="CloseDropdown"></div>
+
+        <!-- Floating Dropdown Panel -->
+        <div class="absolute left-0 right-0 z-50 mt-1.5 bg-white rounded-xl shadow-2xl border border-gray-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+             @onkeydown="HandleKeyDown">
+            
+            <!-- Sticky Search Header -->
+            <div class="p-2.5 bg-gray-50/90 border-b border-gray-100 sticky top-0 z-10 backdrop-blur-xs">
+                <div class="relative">
+                    <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
+                        <svg class="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                    </div>
+                    <input @ref="searchInputRef"
+                           type="text"
+                           value="@searchTerm"
+                           @oninput="HandleSearchInput"
+                           placeholder="Buscar por nome, telefone ou CPF..."
+                           class="w-full pl-8 pr-8 py-1.5 text-xs bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all placeholder:text-gray-400" />
+                    
+                    @if (!string.IsNullOrEmpty(searchTerm))
+                    {
+                        <button type="button"
+                                @onclick="ClearSearch"
+                                class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-gray-400 hover:text-gray-600">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <!-- List of Patients -->
+            <div class="max-h-60 overflow-y-auto divide-y divide-gray-50 custom-scrollbar">
+                @if (FilteredPatients.Any())
+                {
+                    @foreach (var patient in FilteredPatients)
+                    {
+                        var isSelected = SelectedPatientId == patient.Id;
+                        <button type="button"
+                                @onclick="() => SelectPatient(patient)"
+                                class="w-full text-left px-3 py-2.5 flex items-center justify-between hover:bg-blue-50/70 transition-colors group @(isSelected ? "bg-blue-50/90 text-blue-900 font-semibold" : "text-gray-800")">
+                            
+                            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                                <div class="w-7 h-7 rounded-full @GetAvatarColor(patient.FullName) flex items-center justify-center text-white font-bold text-[10px] flex-shrink-0">
+                                    @GetInitials(patient.FullName)
+                                </div>
+                                <div class="flex flex-col min-w-0 flex-1">
+                                    <div class="flex items-center gap-1.5 truncate">
+                                        <span class="text-xs font-semibold group-hover:text-blue-700 truncate">@patient.FullName</span>
+                                        @if (!string.IsNullOrWhiteSpace(patient.Nickname))
+                                        {
+                                            <span class="text-[11px] text-gray-400 italic flex-shrink-0">(@patient.Nickname)</span>
+                                        }
+                                    </div>
+                                    <div class="flex items-center gap-2 text-[11px] text-gray-500">
+                                        @if (!string.IsNullOrWhiteSpace(patient.Phone))
+                                        {
+                                            <span>@patient.Phone</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(patient.CPF))
+                                        {
+                                            <span class="text-gray-300">•</span>
+                                            <span class="text-[10px] text-gray-400">CPF: @patient.CPF</span>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+
+                            @if (isSelected)
+                            {
+                                <svg class="w-4 h-4 text-blue-600 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                                </svg>
+                            }
+                        </button>
+                    }
+                }
+                else
+                {
+                    <div class="p-6 text-center">
+                        <div class="w-10 h-10 mx-auto mb-2 rounded-full bg-gray-100 flex items-center justify-center text-gray-400">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                            </svg>
+                        </div>
+                        <p class="text-xs font-semibold text-gray-700">Nenhum paciente encontrado</p>
+                        <p class="text-[11px] text-gray-400 mt-0.5">Tente outro termo ou cadastre um novo.</p>
+                        
+                        @if (OnRequestNewPatient.HasDelegate)
+                        {
+                            <button type="button"
+                                    @onclick="HandleNewPatientClick"
+                                    class="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold transition-colors border border-blue-200">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                                </svg>
+                                <span>Cadastrar novo paciente</span>
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+
+            <!-- Footer Stats -->
+            <div class="px-3 py-1.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-500">
+                <span>@(FilteredPatients.Count) de @(Patients.Count) pacientes</span>
+                @if (OnRequestNewPatient.HasDelegate)
+                {
+                    <button type="button" 
+                            @onclick="HandleNewPatientClick"
+                            class="text-blue-600 hover:text-blue-800 font-medium hover:underline flex items-center gap-1">
+                        <span>+ Novo</span>
+                    </button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public List<PatientDto> Patients { get; set; } = new();
+    [Parameter] public Guid SelectedPatientId { get; set; }
+    [Parameter] public EventCallback<Guid> SelectedPatientIdChanged { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public string? HelperText { get; set; }
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnRequestNewPatient { get; set; }
+
+    private bool isOpen = false;
+    private string searchTerm = "";
+    private ElementReference searchInputRef;
+    private bool shouldFocusSearch = false;
+
+    private PatientDto? SelectedPatient => 
+        Patients.FirstOrDefault(p => p.Id == SelectedPatientId);
+
+    private List<PatientDto> FilteredPatients
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(searchTerm))
+                return Patients.OrderBy(p => p.FullName).ToList();
+
+            var normalizedSearch = RemoveAccents(searchTerm.Trim().ToLowerInvariant());
+
+            return Patients
+                .Where(p =>
+                {
+                    var nameMatch = !string.IsNullOrEmpty(p.FullName) && 
+                                    RemoveAccents(p.FullName.ToLowerInvariant()).Contains(normalizedSearch);
+
+                    var phoneMatch = !string.IsNullOrEmpty(p.Phone) && 
+                                     p.Phone.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "")
+                                      .Contains(normalizedSearch.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", ""));
+
+                    var nicknameMatch = !string.IsNullOrEmpty(p.Nickname) && 
+                                        RemoveAccents(p.Nickname.ToLowerInvariant()).Contains(normalizedSearch);
+
+                    var cpfMatch = !string.IsNullOrEmpty(p.CPF) && 
+                                   p.CPF.Replace(".", "").Replace("-", "").Contains(normalizedSearch.Replace(".", "").Replace("-", ""));
+
+                    return nameMatch || phoneMatch || nicknameMatch || cpfMatch;
+                })
+                .OrderBy(p => p.FullName)
+                .ToList();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (shouldFocusSearch && isOpen)
+        {
+            shouldFocusSearch = false;
+            try
+            {
+                await Task.Yield();
+                await searchInputRef.FocusAsync();
+            }
+            catch { /* Ignora se o elemento já não estiver montado */ }
+        }
+    }
+
+    private void HandleTriggerKeyDown(KeyboardEventArgs e)
+    {
+        if (Disabled) return;
+        if (e.Key is "Enter" or " " or "ArrowDown")
+        {
+            OpenDropdown();
+        }
+    }
+
+    private void ToggleDropdown()
+    {
+        if (Disabled) return;
+        isOpen = !isOpen;
+        if (isOpen)
+        {
+            searchTerm = "";
+            shouldFocusSearch = true;
+        }
+    }
+
+    private void OpenDropdown()
+    {
+        if (Disabled || isOpen) return;
+        isOpen = true;
+        searchTerm = "";
+        shouldFocusSearch = true;
+    }
+
+    private void CloseDropdown()
+    {
+        isOpen = false;
+        searchTerm = "";
+    }
+
+    private void HandleSearchInput(ChangeEventArgs e)
+    {
+        searchTerm = e.Value?.ToString() ?? "";
+    }
+
+    private void ClearSearch()
+    {
+        searchTerm = "";
+        shouldFocusSearch = true;
+    }
+
+    private async Task SelectPatient(PatientDto patient)
+    {
+        SelectedPatientId = patient.Id;
+        await SelectedPatientIdChanged.InvokeAsync(SelectedPatientId);
+        CloseDropdown();
+    }
+
+    private async Task ClearSelection()
+    {
+        SelectedPatientId = Guid.Empty;
+        await SelectedPatientIdChanged.InvokeAsync(Guid.Empty);
+    }
+
+    private async Task HandleNewPatientClick()
+    {
+        CloseDropdown();
+        if (OnRequestNewPatient.HasDelegate)
+        {
+            await OnRequestNewPatient.InvokeAsync();
+        }
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            CloseDropdown();
+        }
+    }
+
+    private static string RemoveAccents(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return text;
+        var normalizedString = text.Normalize(NormalizationForm.FormD);
+        var stringBuilder = new StringBuilder(normalizedString.Length);
+
+        foreach (var c in normalizedString)
+        {
+            var unicodeCategory = CharUnicodeInfo.GetUnicodeCategory(c);
+            if (unicodeCategory != UnicodeCategory.NonSpacingMark)
+            {
+                stringBuilder.Append(c);
+            }
+        }
+
+        return stringBuilder.ToString().Normalize(NormalizationForm.FormC);
+    }
+
+    private string GetInitials(string fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName)) return "P";
+        var parts = fullName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpper();
+        return $"{parts[0][0]}{parts[parts.Length - 1][0]}".ToUpper();
+    }
+
+    private string GetAvatarColor(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "bg-blue-500";
+        var colors = new[] {
+            "bg-blue-500", "bg-emerald-500", "bg-purple-500", "bg-amber-500",
+            "bg-rose-500", "bg-indigo-500", "bg-teal-500", "bg-cyan-500"
+        };
+        uint hash = (uint)name.GetHashCode();
+        return colors[hash % colors.Length];
+    }
+}

@@ -1,0 +1,253 @@
+@page "/anamnese/preencher/{Token}"
+@page "/anamnese-publica/{Token}"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using PetFlow.Shared.DTOs.Anamnesis
+@using PetFlow.Domain.Entities
+@using PetFlow.Blazor.Services
+@inject IAnamnesisService AnamnesisService
+@inject ClientSettingsService SettingsService
+@inject NavigationManager NavigationManager
+@layout FillLayout
+
+<PageTitle>Ficha de Anamnese - @(_clinicName ?? "PetFlow")</PageTitle>
+
+<div class="min-h-[100dvh] py-6 sm:py-12 px-3 sm:px-6">
+    <div class="max-w-2xl mx-auto">
+        <!-- Header -->
+        <div class="text-center mb-6 sm:mb-10">
+            @if (!string.IsNullOrEmpty(_logoUrl))
+            {
+                <img src="@_logoUrl" alt="Logo" class="h-16 sm:h-20 mx-auto mb-4 object-contain" />
+            }
+            <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight mb-2" style="color: var(--sf-ink)">Ficha de Anamnese</h1>
+            <p class="text-xs sm:text-sm" style="color: var(--sf-muted)">Olá, @_patientName! Por favor, responda às perguntas abaixo para seu atendimento em @_clinicName.</p>
+        </div>
+
+        @if (_isSubmitted)
+        {
+            <div class="sf-card rounded-2xl p-6 sm:p-8 text-center">
+                <div class="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-5"
+                     style="background: rgba(var(--sf-secondary-rgb), 0.16); color: var(--sf-secondary);">
+                    <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                    </svg>
+                </div>
+                <h2 class="text-xl sm:text-2xl font-bold mb-3" style="color: var(--sf-ink)">Obrigado por preencher!</h2>
+                <p class="text-sm" style="color: var(--sf-muted)">Suas respostas foram enviadas com sucesso e já estão disponíveis para o profissional responsável.</p>
+                <div class="mt-6">
+                    <p class="text-xs" style="color: var(--sf-muted)">Você já pode fechar esta aba.</p>
+                </div>
+            </div>
+        }
+        else if (_isLoading)
+        {
+            <div class="flex flex-col items-center justify-center p-16">
+                <div class="animate-spin h-10 w-10 border-4 rounded-full mb-4" style="border-color: rgba(var(--sf-primary-rgb), 0.25); border-top-color: var(--sf-primary)"></div>
+                <p class="text-sm font-medium" style="color: var(--sf-muted)">Carregando formulário...</p>
+            </div>
+        }
+        else if (_error != null)
+        {
+            <div class="sf-card rounded-2xl p-6 sm:p-8 text-center border-2 border-rose-300">
+                <div class="w-16 h-16 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-5">
+                    <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                </div>
+                <h2 class="text-xl sm:text-2xl font-bold mb-2" style="color: var(--sf-ink)">Link Expirado ou Inválido</h2>
+                <p class="text-sm mb-4" style="color: var(--sf-muted)">Este link de anamnese não é mais válido ou expirou após 7 dias.</p>
+                <p class="text-xs" style="color: var(--sf-muted)">Por favor, entre em contato com a clínica para solicitar um novo link.</p>
+            </div>
+        }
+        else
+        {
+            <EditForm Model="@_submitModel" OnValidSubmit="HandleSubmit" class="space-y-6">
+                <DataAnnotationsValidator />
+
+                <div class="sf-card rounded-2xl overflow-hidden">
+                    <div class="p-4 sm:p-8 space-y-6 sm:space-y-8">
+                        @foreach (var question in _questions)
+                        {
+                            var response = _submitModel.Responses.First(r => r.QuestionId == question.Id);
+                            
+                            <div class="space-y-2.5">
+                                <label class="block text-sm sm:text-base font-bold" style="color: var(--sf-ink)">
+                                    @question.Text
+                                    @if (question.IsRequired)
+                                    {
+                                        <span class="text-rose-500 ml-1">*</span>
+                                    }
+                                </label>
+
+                                @if (question.Type == QuestionType.ShortText)
+                                {
+                                    <input type="text" @bind="response.Answer" required="@question.IsRequired"
+                                           class="w-full px-4 py-3 border text-base sm:text-sm @(_failedValidation.Contains(question.Id) ? "border-rose-500" : "border-gray-200") rounded-xl outline-none transition-all"
+                                           style="background: var(--sf-surface-2); color: var(--sf-ink);" />
+                                }
+                                else if (question.Type == QuestionType.LongText)
+                                {
+                                    <textarea @bind="response.Answer" required="@question.IsRequired" rows="4"
+                                              class="w-full px-4 py-3 border text-base sm:text-sm @(_failedValidation.Contains(question.Id) ? "border-rose-500" : "border-gray-200") rounded-xl outline-none transition-all resize-none"
+                                              style="background: var(--sf-surface-2); color: var(--sf-ink);"></textarea>
+                                }
+                                else if (question.Type == QuestionType.YesNo)
+                                {
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <label class="flex items-center justify-center gap-2 p-3.5 border rounded-xl cursor-pointer transition-all font-bold text-sm"
+                                               style="background: @(response.Answer == "Sim" ? "rgba(var(--sf-primary-rgb), 0.14)" : "var(--sf-surface-2)"); border-color: @(response.Answer == "Sim" ? "var(--sf-primary)" : "var(--sf-border)"); color: @(response.Answer == "Sim" ? "var(--sf-primary)" : "var(--sf-ink)");">
+                                            <input type="radio" name="q_@question.Id" value="Sim" @onclick="@(() => SetAnswer(response, "Sim"))" checked="@(response.Answer == "Sim")" class="hidden" />
+                                            <span>Sim</span>
+                                        </label>
+                                        <label class="flex items-center justify-center gap-2 p-3.5 border rounded-xl cursor-pointer transition-all font-bold text-sm"
+                                               style="background: @(response.Answer == "Não" ? "rgba(var(--sf-primary-rgb), 0.14)" : "var(--sf-surface-2)"); border-color: @(response.Answer == "Não" ? "var(--sf-primary)" : "var(--sf-border)"); color: @(response.Answer == "Não" ? "var(--sf-primary)" : "var(--sf-ink)");">
+                                            <input type="radio" name="q_@question.Id" value="Não" @onclick="@(() => SetAnswer(response, "Não"))" checked="@(response.Answer == "Não")" class="hidden" />
+                                            <span>Não</span>
+                                        </label>
+                                    </div>
+                                }
+                                else if (question.Type == QuestionType.Date)
+                                {
+                                    <input type="date" value="@response.Answer" @onchange="@((ChangeEventArgs e) => { SetAnswer(response, e.Value?.ToString() ?? ""); })" required="@question.IsRequired"
+                                           class="w-full px-4 py-3 border text-base sm:text-sm @(_failedValidation.Contains(question.Id) ? "border-rose-500" : "border-gray-200") rounded-xl outline-none transition-all"
+                                           style="background: var(--sf-surface-2); color: var(--sf-ink);" />
+                                }
+                                else if (question.Type == QuestionType.Number)
+                                {
+                                    <input type="number" inputmode="decimal" value="@response.Answer" @onchange="@((ChangeEventArgs e) => { SetAnswer(response, e.Value?.ToString() ?? ""); })" required="@question.IsRequired"
+                                           class="w-full px-4 py-3 border text-base sm:text-sm @(_failedValidation.Contains(question.Id) ? "border-rose-500" : "border-gray-200") rounded-xl outline-none transition-all"
+                                           style="background: var(--sf-surface-2); color: var(--sf-ink);" />
+                                }
+
+                                @if (_failedValidation.Contains(question.Id))
+                                {
+                                    <p class="text-rose-500 text-xs mt-1 font-semibold">Esta pergunta é obrigatória.</p>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_submitError))
+                    {
+                        <div class="px-4 sm:px-8 pt-2">
+                            <div class="p-3.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm rounded-xl text-center">
+                                @_submitError
+                            </div>
+                        </div>
+                    }
+
+                    <div class="p-4 sm:p-8 border-t flex justify-center pb-safe" style="background: var(--sf-surface-2); border-color: var(--sf-border)">
+                        <button type="submit" disabled="@_isSubmitting"
+                                class="sf-btn-primary w-full sm:w-auto px-10 py-3.5 font-bold rounded-xl disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer text-sm">
+                            @if (_isSubmitting)
+                            {
+                                <div class="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></div>
+                                <span>Enviando...</span>
+                            }
+                            else
+                            {
+                                <span>Enviar Respostas →</span>
+                            }
+                        </button>
+                    </div>
+                </div>
+            </EditForm>
+            
+            <p class="text-center mt-6 text-xs font-mono" style="color: var(--sf-muted)">
+                PetFlow &copy; @DateTime.Now.Year • Ficha Clínica Segura
+            </p>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Token { get; set; } = "";
+    
+    private bool _isLoading = true;
+    private bool _isSubmitting = false;
+    private bool _isSubmitted = false;
+    private string? _error;
+    private string? _submitError;
+    private List<AnamnesisQuestionDto> _questions = new();
+    private SubmitAnamnesisDto _submitModel = new() { Responses = new() };
+    private HashSet<Guid> _failedValidation = new();
+    
+    private string? _clinicName;
+    private string? _patientName;
+    private string? _logoUrl;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var publicForm = await AnamnesisService.GetPublicFormAsync(Token);
+            _questions = publicForm.Questions.OrderBy(q => q.DisplayOrder).ToList();
+            _clinicName = publicForm.ClinicName;
+            _patientName = publicForm.PatientName;
+            _logoUrl = publicForm.LogoUrl;
+            
+            _submitModel.Token = Token;
+            _submitModel.Responses = _questions.Select(q => new AnamnesisResponseDto 
+            { 
+                QuestionId = q.Id, 
+                QuestionText = q.Text,
+                QuestionType = q.Type,
+                Answer = q.Type == QuestionType.YesNo ? "Não" : "" 
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = "Formulário não encontrado ou inválido.";
+            Console.WriteLine($"Error loading public form: {ex.Message}");
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void SetAnswer(AnamnesisResponseDto response, string value)
+    {
+        response.Answer = value;
+        _failedValidation.Remove(response.QuestionId);
+    }
+
+    private async Task HandleSubmit()
+    {
+        // Manual validation for required fields
+        _failedValidation.Clear();
+        foreach (var q in _questions)
+        {
+            if (q.IsRequired)
+            {
+                var resp = _submitModel.Responses.FirstOrDefault(r => r.QuestionId == q.Id);
+                if (resp == null || string.IsNullOrWhiteSpace(resp.Answer))
+                {
+                    _failedValidation.Add(q.Id);
+                }
+            }
+        }
+
+        if (_failedValidation.Any())
+        {
+            return;
+        }
+
+        try
+        {
+            _submitError = null;
+            _isSubmitting = true;
+            await AnamnesisService.SubmitPublicFormAsync(_submitModel);
+            _isSubmitted = true;
+        }
+        catch (Exception ex)
+        {
+            _submitError = "Ocorreu um erro ao enviar suas respostas. Por favor, tente novamente.";
+            Console.WriteLine($"Error submitting form: {ex.Message}");
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+}

@@ -1,0 +1,91 @@
+@page "/confirm-email"
+@layout EmptyLayout
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using PetFlow.Shared.DTOs.Auth
+@using PetFlow.Blazor.Services
+@inject IAuthService AuthService
+@inject ClientSettingsService SettingsService
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+
+<PageTitle>Confirmação de E-mail — @SettingsService.AppTitle</PageTitle>
+
+<div class="min-h-[100dvh] flex items-center justify-center p-4">
+    <div class="w-full max-w-md">
+        <div class="sf-card rounded-[30px] p-2.5 shadow-2xl">
+            <div class="sf-visor rounded-[24px] p-7 sm:p-8 text-center space-y-4">
+                @if (_isVerifying)
+                {
+                    <div class="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center" style="background: rgba(var(--sf-primary-rgb), 0.2)">
+                        <div class="animate-spin h-6 w-6 border-2 border-white border-t-transparent rounded-full"></div>
+                    </div>
+                    <h2 class="text-xl font-bold text-white">Verificando seu e-mail...</h2>
+                }
+                else if (_success)
+                {
+                    <div class="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center"
+                         style="background: rgba(var(--sf-secondary-rgb), 0.18); color: var(--sf-secondary);">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <h2 class="text-xl font-extrabold text-white">E-mail Confirmado!</h2>
+                    <p class="text-xs text-white/75">Sua conta foi ativada com sucesso.</p>
+                    <a href="login" class="sf-btn-primary inline-block px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-wider">
+                        Entrar na Clínica →
+                    </a>
+                }
+                else
+                {
+                    <div class="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center bg-rose-500/20 text-rose-400">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <h2 class="text-xl font-extrabold text-white">Falha na Verificação</h2>
+                    <p class="text-xs text-rose-300">@_errorMessage</p>
+                    <a href="login" class="sf-btn-tactile inline-block px-5 py-2.5 rounded-xl text-xs font-bold">
+                        Voltar ao Login
+                    </a>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? UserId { get; set; }
+    [SupplyParameterFromQuery] public string? Token { get; set; }
+
+    private bool _isVerifying = true;
+    private bool _success = false;
+    private string _errorMessage = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await SettingsService.LoadAppearanceOnlyAsync();
+
+        if (string.IsNullOrEmpty(UserId) || string.IsNullOrEmpty(Token))
+        {
+            _isVerifying = false;
+            _errorMessage = "Link de confirmação inválido ou incompleto.";
+            return;
+        }
+
+        try
+        {
+            await AuthService.ConfirmEmail(new ConfirmEmailRequest { UserId = UserId, Token = Token });
+            _success = true;
+            Snackbar.Add("Email confirmado com sucesso!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Não foi possível confirmar o email. O link pode ter expirado ou estar inválido.";
+            Console.WriteLine($"Error confirming email: {ex.Message}");
+        }
+        finally
+        {
+            _isVerifying = false;
+        }
+    }
+}
